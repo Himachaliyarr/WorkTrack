@@ -2,6 +2,7 @@ import express from 'express';
 import mongoose from 'mongoose';
 import cors from 'cors';
 import dotenv from 'dotenv';
+import dns from 'node:dns';
 import bcrypt from 'bcryptjs';
 import {User} from './models.js';
 import authRoutes from './routes/auth.js';
@@ -45,4 +46,11 @@ app.use((err,_req,res,_next)=>{
   res.status(status).json({message:status === 500 ? 'Server error' : err.message});
 });
 const port=process.env.PORT||5000;
-mongoose.connect(process.env.MONGO_URI).then(async()=>{await ensureInitialAdmin();app.listen(port,()=>console.log(`API running on ${port}`));}).catch(err=>{console.error('API startup failed',err);process.exit(1);});
+async function startServer(){
+  const dnsServers=process.env.MONGODB_DNS_SERVERS?.split(',').map(server=>server.trim()).filter(Boolean);
+  if(dnsServers?.length)dns.setServers(dnsServers);
+  await mongoose.connect(process.env.MONGO_URI);
+  await ensureInitialAdmin();
+  app.listen(port,()=>console.log(`API running on ${port}`));
+}
+startServer().catch(err=>{console.error('API startup failed',err);process.exit(1);});
