@@ -23,7 +23,19 @@ const apiRoutes=[
 
 export function createApp(){
   const app=express();
-  app.use(cors({origin:process.env.CLIENT_URL||'http://localhost:5173'}));
+  const allowedOrigins=(process.env.CLIENT_URL||'http://localhost:5173')
+    .split(',')
+    .map(origin=>origin.trim())
+    .filter(Boolean);
+  app.use(cors({
+    origin(origin,callback){
+      if(!origin||allowedOrigins.includes(origin)){
+        callback(null,true);
+        return;
+      }
+      callback(new Error('Origin not allowed'));
+    }
+  }));
   app.use(express.json());
   app.get('/',(_req,res)=>res.json({message:'WorkTrack API'}));
   apiRoutes.forEach(([path,router])=>app.use(`/api${path}`,router));
