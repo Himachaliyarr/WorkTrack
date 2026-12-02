@@ -2,12 +2,13 @@ import {Router} from 'express';
 import {Client,Project,Task,TaskUpdate,User} from '../models.js';
 import {protect,adminOnly} from '../middleware/auth.js';
 import {asyncHandler} from '../middleware/asyncHandler.js';
+import {buildClientReadFilter} from '../policies/clientAccess.js';
 
 const r=Router();
 r.use(protect);
 
-r.get('/',asyncHandler(async(_req,res)=>{
-  res.json(await Client.find().populate('accountManager','name').sort({createdAt:-1}));
+r.get('/',asyncHandler(async(req,res)=>{
+  res.json(await Client.find(buildClientReadFilter(req.user)).populate('accountManager','name').sort({createdAt:-1}));
 }));
 
 r.post('/',adminOnly,asyncHandler(async(req,res)=>{
@@ -21,7 +22,7 @@ r.post('/',adminOnly,asyncHandler(async(req,res)=>{
 }));
 
 r.get('/:id',asyncHandler(async(req,res)=>{
-  const client=await Client.findById(req.params.id);
+  const client=await Client.findOne(buildClientReadFilter(req.user,req.params.id));
   if(!client)return res.status(404).json({message:'Client not found'});
   const projects=await Project.find({client:client._id}).populate('plan');
   const tasks=await Task.find({project:{$in:projects.map(project=>project._id)}}).populate('assignedTo','name');

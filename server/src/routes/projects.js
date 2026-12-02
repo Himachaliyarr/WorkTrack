@@ -1,14 +1,19 @@
 import {Router} from 'express';
-import {Project,Task,TaskUpdate} from '../models.js';
+import {Client,Project,Task,TaskUpdate} from '../models.js';
 import {protect,adminOnly} from '../middleware/auth.js';
 import {asyncHandler} from '../middleware/asyncHandler.js';
+import {buildProjectReadFilter} from '../policies/projectAccess.js';
 
 const r=Router();
 r.use(protect);
 const populateProject=query=>query.populate('client','companyName').populate('plan');
 
-r.get('/',asyncHandler(async(_req,res)=>{
-  res.json(await populateProject(Project.find().sort({createdAt:-1})));
+r.get('/',asyncHandler(async(req,res)=>{
+  const assignedClientIds=req.user.role==='admin'
+    ?[]
+    :await Client.find({accountManager:req.user._id}).distinct('_id');
+  const filter=buildProjectReadFilter(req.user,assignedClientIds);
+  res.json(await populateProject(Project.find(filter).sort({createdAt:-1})));
 }));
 
 r.post('/',adminOnly,asyncHandler(async(req,res)=>{
@@ -17,7 +22,11 @@ r.post('/',adminOnly,asyncHandler(async(req,res)=>{
 }));
 
 r.get('/:id',asyncHandler(async(req,res)=>{
-  const project=await populateProject(Project.findById(req.params.id));
+  const assignedClientIds=req.user.role==='admin'
+    ?[]
+    :await Client.find({accountManager:req.user._id}).distinct('_id');
+  const filter=buildProjectReadFilter(req.user,assignedClientIds,req.params.id);
+  const project=await populateProject(Project.findOne(filter));
   if(!project)return res.status(404).json({message:'Project not found'});
   res.json(project);
 }));

@@ -1,6 +1,8 @@
-import React,{useCallback,useEffect,useRef,useState} from 'react';
-import {BarChart3,Bell,CalendarDays,CheckCircle2,ClipboardCheck,CheckSquare,ChevronDown,FolderKanban,Layers,LayoutDashboard,LogOut,Menu,Moon,Search,Settings,Sun,Users,UserRound,X} from 'lucide-react';
+import React,{useCallback,useEffect,useState} from 'react';
+import {BarChart3,Bell,CalendarDays,CheckCircle2,ClipboardCheck,CheckSquare,ChevronDown,FolderKanban,Layers,LayoutDashboard,LogOut,Menu,Search,Settings,Users,UserRound,X} from 'lucide-react';
 import api from './api';
+import ThemeToggle from './components/ThemeToggle';
+import useWorkTrackData from './hooks/useWorkTrackData';
 import {AuthPage,Dashboard,ManagementPage,MonthlyWorkflowPage,RecordForm,ReportsPage,SettingsPage,Toast} from './Management';
 
 const navigation=[
@@ -27,15 +29,9 @@ function App(){
   const [searchOpen,setSearchOpen]=useState(false);
   const [notificationsOpen,setNotificationsOpen]=useState(false);
   const [mobile,setMobile]=useState(false);
-  const [loading,setLoading]=useState(false);
-  const [loaded,setLoaded]=useState(false);
-  const [error,setError]=useState('');
   const [toast,setToast]=useState('');
   const [dialog,setDialog]=useState(null);
   const [workflowTarget,setWorkflowTarget]=useState(null);
-  const [dashboard,setDashboard]=useState(null);
-  const [records,setRecords]=useState({clients:[],employees:[],plans:[],projects:[],tasks:[],workflows:[]});
-  const syncing=useRef(false);
   const isAdmin=user?.role==='admin';
 
   useEffect(()=>{
@@ -48,10 +44,9 @@ function App(){
     localStorage.removeItem('user');
     setToken(null);
     setUser(null);
-    setLoaded(false);
-    setDashboard(null);
-    setRecords({clients:[],employees:[],plans:[],projects:[],tasks:[],workflows:[]});
   },[]);
+
+  const {loading,loaded,error,dashboard,records,refresh}=useWorkTrackData({token,isAdmin,onUnauthorized:logout});
 
   const notify=message=>setToast(message);
   const searchTerm=search.trim().toLowerCase();
@@ -73,51 +68,6 @@ function App(){
     const pending=(workflow.items||[]).filter(item=>item.status==='pending').length;
     return {...workflow,daysUntil,pending,needsReview:!workflow.finalReview?.reviewedAt};
   }).filter(workflow=>workflow.daysUntil<=7&&(workflow.pending>0||workflow.needsReview)).sort((a,b)=>a.daysUntil-b.daysUntil);
-
-  const refresh=useCallback(async()=>{
-    setLoading(true);
-    setError('');
-    try{
-      const requests=[
-        api.get('/dashboard'),
-        api.get('/clients'),
-        api.get('/plans'),
-        api.get('/projects'),
-        api.get('/tasks'),
-        api.get('/workflows'),
-        isAdmin?api.get('/users'):Promise.resolve({data:[]})
-      ];
-      const [dashboardResponse,clients,plans,projects,tasks,workflows,employees]=await Promise.all(requests);
-      setDashboard(dashboardResponse.data);
-      setRecords({clients:clients.data,plans:plans.data,projects:projects.data,tasks:tasks.data,workflows:workflows.data,employees:employees.data});
-      setLoaded(true);
-    }catch(err){
-      if(err.response?.status===401)logout();
-      const message=err.response?.data?.message||'Unable to load project data. Check that the API server is running.';
-      setError(message);
-      throw err;
-    }finally{
-      setLoading(false);
-    }
-  },[isAdmin,logout]);
-
-  useEffect(()=>{
-    if(!token)return undefined;
-    const sync=async()=>{
-      if(document.visibilityState==='hidden'||syncing.current)return;
-      syncing.current=true;
-      try{await refresh()}
-      catch(err){setError(err.response?.data?.message||'Unable to refresh data automatically. Retrying soon.')}
-      finally{syncing.current=false}
-    };
-    sync();
-    const interval=window.setInterval(sync,30_000);
-    document.addEventListener('visibilitychange',sync);
-    return ()=>{
-      window.clearInterval(interval);
-      document.removeEventListener('visibilitychange',sync);
-    };
-  },[token,refresh]);
 
   const onLogin=result=>{
     localStorage.setItem('token',result.token);
@@ -323,14 +273,6 @@ function App(){
     {dialog&&<RecordDialog dialog={dialog} isAdmin={isAdmin} onClose={()=>setDialog(null)} onSave={saveRecord} clients={records.clients} plans={records.plans} projects={records.projects} employees={records.employees}/>}
     <Toast message={toast} onClose={()=>setToast('')}/>
   </div>;
-}
-
-function ThemeToggle({theme,onToggle,className=''}){
-  const isDark=theme==='dark';
-  const Icon=isDark?Sun:Moon;
-  return <button type="button" aria-label={`Switch to ${isDark?'light':'dark'} theme`} title={`Switch to ${isDark?'light':'dark'} theme`} onClick={onToggle} className={`grid h-10 w-10 shrink-0 place-items-center rounded-xl text-slate-600 hover:bg-slate-100 ${className}`}>
-    <Icon size={19}/>
-  </button>;
 }
 
 function RecordDialog({dialog,isAdmin,onClose,onSave,clients,plans,projects,employees}){

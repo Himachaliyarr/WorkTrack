@@ -12,6 +12,9 @@ function publicUser(user) {
 }
 
 r.post('/register',asyncHandler(async(req,res)=>{
+  if(process.env.NODE_ENV==='production'||process.env.ALLOW_PUBLIC_REGISTRATION!=='true'){
+    return res.status(403).json({message:'Public registration is disabled'});
+  }
   const name=req.body.name?.trim();
   const email=req.body.email?.trim().toLowerCase();
   const password=req.body.password;
