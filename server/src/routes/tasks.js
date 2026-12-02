@@ -2,6 +2,7 @@ import {Router} from 'express';
 import {Task,TaskUpdate} from '../models.js';
 import {protect,adminOnly} from '../middleware/auth.js';
 import {asyncHandler} from '../middleware/asyncHandler.js';
+import {getTaskActivityMessage} from '../taskActivity.js';
 
 const r=Router();
 r.use(protect);
@@ -13,7 +14,15 @@ r.get('/',asyncHandler(async(req,res)=>{
 
 r.post('/',adminOnly,asyncHandler(async(req,res)=>{
   const {project,title,description,assignedTo,status,progress,dueDate}=req.body;
-  res.status(201).json(await Task.create({project,title,description,assignedTo:assignedTo||undefined,status,progress,dueDate}));
+  const task=await Task.create({project,title,description,assignedTo:assignedTo||undefined,status,progress,dueDate});
+  await TaskUpdate.create({
+    task:task._id,
+    employee:req.user._id,
+    message:'Task created',
+    status:task.status,
+    progress:task.progress
+  });
+  res.status(201).json(task);
 }));
 
 r.patch('/:id',asyncHandler(async(req,res)=>{
@@ -30,8 +39,9 @@ r.patch('/:id',asyncHandler(async(req,res)=>{
   Object.entries(changes).forEach(([key,value])=>{if(value!==undefined)task[key]=value;});
   await task.save();
 
-  if(req.body.message||changes.status!==undefined||changes.progress!==undefined){
-    await TaskUpdate.create({task:task._id,employee:req.user._id,message:req.body.message,status:task.status,progress:task.progress});
+  const activityMessage=getTaskActivityMessage(req.body.message,changes);
+  if(activityMessage){
+    await TaskUpdate.create({task:task._id,employee:req.user._id,message:activityMessage,status:task.status,progress:task.progress});
   }
   await task.populate('assignedTo','name');
   await task.populate({path:'project',populate:{path:'client',select:'companyName'}});
