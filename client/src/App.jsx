@@ -250,7 +250,7 @@ function App(){
 
   return <div className="min-h-screen flex bg-slate-50 text-slate-900">
     {mobile&&<button aria-label="Close menu" onClick={()=>setMobile(false)} className="fixed inset-0 z-30 bg-slate-950/40 lg:hidden"/>}
-    <aside className={`${mobile?'fixed z-40 inset-y-0 left-0':'hidden'} lg:flex lg:static w-[240px] shrink-0 bg-[#111b32] text-slate-300 flex-col min-h-screen`}>
+    <aside className={`${mobile?'fixed z-40 inset-y-0 left-0':'hidden'} lg:flex lg:fixed lg:inset-y-0 lg:left-0 w-[240px] shrink-0 bg-[#111b32] text-slate-300 flex-col min-h-screen overflow-y-auto`}>
       <div className="px-6 py-7 flex items-center gap-3"><div className="rounded-xl bg-indigo-500 p-2"><CheckCircle2 className="text-white"/></div><div><div className="text-white text-xl font-bold">WorkTrack</div><div className="text-[10px] tracking-wide">Manage · Track · Deliver</div></div></div>
       <nav className="px-3 space-y-1">
         {navigation.filter(([name])=>name!=='Employees'||isAdmin).map(([name,Icon])=><button key={name} onClick={()=>{setSection(name);setMobile(false);setSearch('');setSearchOpen(false)}} className={`w-full flex items-center gap-3 rounded-xl px-4 py-3 text-sm ${section===name?'bg-indigo-600 text-white':'hover:bg-white/5'}`}><Icon size={18}/>{name}</button>)}
@@ -260,7 +260,7 @@ function App(){
         <button onClick={logout} className="w-full px-6 py-5 border-t border-white/10 flex gap-3 items-center text-sm hover:text-white"><LogOut size={18}/>Sign out</button>
       </div>
     </aside>
-    <main className="min-w-0 flex-1">
+    <main className="min-w-0 flex-1 lg:ml-[240px]">
       <header className="bg-white border-b border-slate-200 min-h-[76px] px-4 md:px-8 flex items-center justify-between gap-3 sticky top-0 z-20">
         <button aria-label="Open menu" className="lg:hidden" onClick={()=>setMobile(true)}><Menu/></button>
         <div className="relative flex-1 max-w-xl" onBlur={event=>{if(!event.currentTarget.contains(event.relatedTarget))setSearchOpen(false)}}>
