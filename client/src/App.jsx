@@ -1,5 +1,5 @@
 import React,{useCallback,useEffect,useState} from 'react';
-import {BarChart3,Bell,CalendarDays,CheckCircle2,ClipboardCheck,CheckSquare,ChevronDown,FolderKanban,Layers,LayoutDashboard,LogOut,Menu,Search,Settings,Users,UserRound,X} from 'lucide-react';
+import {BarChart3,Bell,CalendarDays,CheckCircle2,ClipboardCheck,CheckSquare,ChevronDown,FolderKanban,Layers,LayoutDashboard,LogOut,Menu,Moon,Search,Settings,Sun,Users,UserRound,X} from 'lucide-react';
 import api from './api';
 import {AuthPage,Dashboard,ManagementPage,MonthlyWorkflowPage,RecordForm,ReportsPage,SettingsPage,Toast} from './Management';
 
@@ -21,6 +21,7 @@ function storedUser(){
 function App(){
   const [token,setToken]=useState(localStorage.getItem('token'));
   const [user,setUser]=useState(storedUser);
+  const [theme,setTheme]=useState(()=>localStorage.getItem('worktrack-theme')==='dark'?'dark':'light');
   const [section,setSection]=useState('Dashboard');
   const [search,setSearch]=useState('');
   const [searchOpen,setSearchOpen]=useState(false);
@@ -35,6 +36,11 @@ function App(){
   const [dashboard,setDashboard]=useState(null);
   const [records,setRecords]=useState({clients:[],employees:[],plans:[],projects:[],tasks:[],workflows:[]});
   const isAdmin=user?.role==='admin';
+
+  useEffect(()=>{
+    document.documentElement.dataset.theme=theme;
+    localStorage.setItem('worktrack-theme',theme);
+  },[theme]);
 
   const logout=useCallback(()=>{
     localStorage.removeItem('token');
@@ -240,7 +246,7 @@ function App(){
     />;
   }
 
-  if(!token)return <AuthPage onLogin={onLogin}/>;
+  if(!token)return <><AuthPage onLogin={onLogin}/><ThemeToggle theme={theme} onToggle={()=>setTheme(theme==='dark'?'light':'dark')} className="fixed right-4 top-4 z-50"/></>;
 
   return <div className="min-h-screen flex bg-slate-50 text-slate-900">
     {mobile&&<button aria-label="Close menu" onClick={()=>setMobile(false)} className="fixed inset-0 z-30 bg-slate-950/40 lg:hidden"/>}
@@ -283,6 +289,7 @@ function App(){
             </button>):<p className="border-t py-4 text-center text-sm text-slate-500">No upcoming or overdue workflows.</p>}
           </div>}
         </div>
+        <ThemeToggle theme={theme} onToggle={()=>setTheme(theme==='dark'?'light':'dark')}/>
         <button onClick={()=>setSection('Settings')} className="flex items-center gap-3 text-left">
           <div className="w-10 h-10 rounded-full bg-indigo-950 text-white flex items-center justify-center font-semibold">{user?.name?.slice(0,2).toUpperCase()||'U'}</div>
           <div className="hidden sm:block"><div className="text-sm font-semibold">{user?.name}</div><div className="text-xs text-slate-500 capitalize">{user?.role}</div></div><ChevronDown size={16}/>
@@ -300,6 +307,14 @@ function App(){
     {dialog&&<RecordDialog dialog={dialog} isAdmin={isAdmin} onClose={()=>setDialog(null)} onSave={saveRecord} clients={records.clients} plans={records.plans} projects={records.projects} employees={records.employees}/>}
     <Toast message={toast} onClose={()=>setToast('')}/>
   </div>;
+}
+
+function ThemeToggle({theme,onToggle,className=''}){
+  const isDark=theme==='dark';
+  const Icon=isDark?Sun:Moon;
+  return <button type="button" aria-label={`Switch to ${isDark?'light':'dark'} theme`} title={`Switch to ${isDark?'light':'dark'} theme`} onClick={onToggle} className={`grid h-10 w-10 shrink-0 place-items-center rounded-xl text-slate-600 hover:bg-slate-100 ${className}`}>
+    <Icon size={19}/>
+  </button>;
 }
 
 function RecordDialog({dialog,isAdmin,onClose,onSave,clients,plans,projects,employees}){
