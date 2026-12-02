@@ -1,4 +1,4 @@
-export const workflowChecklist=[
+const legacyWorkflowChecklist=[
   {key:'facebookProfile',section:'Social profile optimization',label:'Facebook page details and profile are optimized'},
   {key:'instagramProfile',section:'Social profile optimization',label:'Instagram profile, bio and highlights are optimized'},
   {key:'linkedinProfile',section:'Social profile optimization',label:'LinkedIn company profile is optimized'},
@@ -23,15 +23,47 @@ export const workflowChecklist=[
   {key:'clientStatusReviewed',section:'Final client review',label:'Final client status review is completed'}
 ];
 
-export function createWorkflowItems(scope={}){
-  return workflowChecklist.map(item=>({
-    key:item.key,
-    section:item.section,
-    label:item.label,
-    status:item.scope&&scope[item.scope]===false?'na':'pending'
-  }));
+const featureSections={
+  'Facebook Page Optimization':{section:'Social profile optimization'},
+  'Instagram Profile Optimization':{section:'Social profile optimization'},
+  'LinkedIn Company Profile Optimization':{section:'Social profile optimization'},
+  'YouTube Channel Optimization':{section:'Social profile optimization',scope:'youtube'},
+  'Business details and profile':{section:'Google Business Profile',scope:'googleBusinessProfile'},
+  'Photos, services and business hours':{section:'Google Business Profile',scope:'googleBusinessProfile'},
+  'Reviews and responses':{section:'Google Business Profile',scope:'googleBusinessProfile'},
+  'Content plan and calendar':{section:'Monthly content'},
+  'Copy and creative production':{section:'Monthly content'},
+  'Client approvals':{section:'Monthly content'},
+  'Scheduling and publishing':{section:'Monthly content'},
+  'Campaign setup and budget':{section:'Meta Ads',scope:'metaAds'},
+  'Monitoring and optimization':{section:'Meta Ads',scope:'metaAds'},
+  'Spend, leads, CPL and creative tracking':{section:'Meta Ads',scope:'metaAds'},
+  'Performance and insights review':{section:'Monthly performance report'},
+  'Prepare monthly report':{section:'Monthly performance report'},
+  'Share report with client':{section:'Monthly performance report'},
+  'Verify planned and published content':{section:'Final client review'},
+  'Verify Meta Ads results':{section:'Final client review',scope:'metaAds'},
+  'Client status and next-month priorities':{section:'Final client review'}
+};
+
+export function createWorkflowItems(scope={},projects=[]){
+  return projects.flatMap(project=>{
+    const features=project.plan?.features||[];
+    return features.map((feature,index)=>{
+      const definition=featureSections[feature]||{section:'Other plan deliverables'};
+      return {
+        key:`${project._id}:${index}`,
+        section:definition.section,
+        label:feature,
+        projectName:project.title,
+        planName:project.plan.name,
+        scope:definition.scope,
+        status:definition.scope&&scope[definition.scope]===false?'na':'pending'
+      };
+    });
+  });
 }
 
 export function excludedWorkflowKeys(scope={}){
-  return new Set(workflowChecklist.filter(item=>item.scope&&scope[item.scope]===false).map(item=>item.key));
+  return new Set(legacyWorkflowChecklist.filter(item=>item.scope&&scope[item.scope]===false).map(item=>item.key));
 }

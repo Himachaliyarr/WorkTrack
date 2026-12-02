@@ -1,5 +1,5 @@
 import {Router} from 'express';
-import {Client,MarketingWorkflow} from '../models.js';
+import {Client,MarketingWorkflow,Project} from '../models.js';
 import {protect,adminOnly} from '../middleware/auth.js';
 import {asyncHandler} from '../middleware/asyncHandler.js';
 import {createWorkflowItems,excludedWorkflowKeys} from '../workflowChecklist.js';
@@ -28,6 +28,11 @@ r.post('/',adminOnly,asyncHandler(async(req,res)=>{
   }
   const client=await Client.findOne({_id:clientId,active:{$ne:false}});
   if(!client)return res.status(404).json({message:'Active client not found'});
+  const projects=await Project.find({client:client._id,status:'active',plan:{$ne:null}}).populate('plan','name features');
+  const plannedProjects=projects.filter(project=>project.plan?.features?.length);
+  if(!plannedProjects.length){
+    return res.status(400).json({message:'Assign a plan with at least one selected feature to an active project before creating a monthly workflow'});
+  }
   const scope={
     youtube:client.scope?.youtube!==false,
     googleBusinessProfile:client.scope?.googleBusinessProfile!==false,
@@ -38,7 +43,7 @@ r.post('/',adminOnly,asyncHandler(async(req,res)=>{
     reportingMonth,
     accountManager:client.accountManager,
     scope,
-    items:createWorkflowItems(scope),
+    items:createWorkflowItems(scope,plannedProjects),
     finalReview:{preparedBy:client.accountManager||req.user._id}
   });
   res.status(201).json(await workflowPopulate(MarketingWorkflow.findById(workflow._id)));
@@ -62,7 +67,7 @@ r.patch('/:id',asyncHandler(async(req,res)=>{
     const excluded=excludedWorkflowKeys(workflow.scope);
     const statusByKey=new Map(req.body.items.map(item=>[item.key,item.status]));
     workflow.items.forEach(item=>{
-      if(excluded.has(item.key)){item.status='na';return}
+      if((item.scope&&workflow.scope[item.scope]===false)||excluded.has(item.key)){item.status='na';return}
       const status=statusByKey.get(item.key);
       if(status!==undefined)item.status=status;
     });

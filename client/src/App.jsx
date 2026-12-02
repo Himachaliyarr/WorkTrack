@@ -225,7 +225,7 @@ function App(){
 
   function content(){
     if(section==='Dashboard')return <Dashboard data={dashboard} clients={records.clients} projects={records.projects} tasks={records.tasks} search={search} isAdmin={isAdmin} user={user} onAddClient={()=>setDialog({type:'clients'})} onOpenSection={setSection} onQuickStatus={quickStatusUpdate}/>;
-    if(section==='Monthly Workflow')return <MonthlyWorkflowPage records={records.workflows} clients={records.clients} isAdmin={isAdmin} user={user} search={search} targetWorkflow={workflowTarget} onCreate={createWorkflow} onSave={saveWorkflow}/>;
+    if(section==='Monthly Workflow')return <MonthlyWorkflowPage records={records.workflows} clients={records.clients} projects={records.projects} isAdmin={isAdmin} user={user} search={search} targetWorkflow={workflowTarget} onCreate={createWorkflow} onSave={saveWorkflow}/>;
     if(section==='Reports')return <ReportsPage workflows={records.workflows}/>;
     if(section==='Settings')return <SettingsPage user={user} onUpdated={updated=>{
       setUser(updated);

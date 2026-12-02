@@ -424,7 +424,7 @@ function WorkflowDisclosure({title,summary,defaultOpen=false,children}){
   </div>;
 }
 
-export function MonthlyWorkflowPage({records,clients,isAdmin,user,search,targetWorkflow,onCreate,onSave}){
+export function MonthlyWorkflowPage({records,clients,projects,isAdmin,user,search,targetWorkflow,onCreate,onSave}){
   const [clientId,setClientId]=useState('');
   const [month,setMonth]=useState(currentReportingMonth);
   const [draft,setDraft]=useState(null);
@@ -437,6 +437,7 @@ export function MonthlyWorkflowPage({records,clients,isAdmin,user,search,targetW
   const availableClients=clients.filter(client=>client.active!==false&&(isAdmin||String(idOf(client.accountManager))===String(user?.id)));
   const visibleClients=availableClients.filter(client=>!query||`${client.companyName} ${client.contactPerson||''}`.toLowerCase().includes(query));
   const selectedClient=availableClients.find(client=>String(client._id)===clientId);
+  const workflowProjects=projects.filter(project=>String(idOf(project.client))===clientId&&project.status==='active'&&project.plan?.features?.length);
   const workflow=records.find(item=>String(idOf(item.client))===clientId&&item.reportingMonth===month);
 
   useEffect(()=>{
@@ -481,6 +482,10 @@ export function MonthlyWorkflowPage({records,clients,isAdmin,user,search,targetW
   const completion=applicableItems?Math.round(completedItems/applicableItems*100):0;
   const scope=draft?.scope||{};
   const adsInScope=scope.metaAds!==false;
+  const hasContentPlan=(draft?.items||[]).some(item=>item.section==='Monthly content');
+  const hasAdsPlan=(draft?.items||[]).some(item=>item.section==='Meta Ads');
+  const hasReportingPlan=(draft?.items||[]).some(item=>item.section==='Monthly performance report');
+  const hasFinalReviewPlan=(draft?.items||[]).some(item=>item.section==='Final client review');
   const reviewComplete=Boolean(draft?.finalReview?.reviewedAt);
   const hasChanges=Boolean(workflow&&draft&&savedSnapshot&&JSON.stringify(draft)!==JSON.stringify(savedSnapshot));
   const scopeExcludedKeys=new Set([
@@ -516,7 +521,7 @@ export function MonthlyWorkflowPage({records,clients,isAdmin,user,search,targetW
   }
 
   async function create(){
-    if(!clientId||!month)return;
+    if(!clientId||!month||!workflowProjects.length)return;
     setBusy(true);
     try{await onCreate(clientId,month)}
     finally{setBusy(false)}
@@ -527,12 +532,17 @@ export function MonthlyWorkflowPage({records,clients,isAdmin,user,search,targetW
       <div className="flex flex-wrap items-end gap-3">
         <label className="min-w-[220px] flex-1"><span className="text-sm font-medium">Client</span><select value={clientId} onChange={event=>{if(hasChanges&&!window.confirm('Discard your unsaved changes?'))return;setClientId(event.target.value)}} className={inputClass}><option value="">Select client</option>{visibleClients.map(client=><option key={client._id} value={client._id}>{client.companyName}</option>)}</select></label>
         <label><span className="text-sm font-medium">Reporting month</span><input type="month" value={month} onChange={event=>{if(hasChanges&&!window.confirm('Discard your unsaved changes?'))return;setMonth(event.target.value)}} className={inputClass}/></label>
-        {isAdmin&&!workflow&&<button disabled={!clientId||busy} onClick={create} className={`${buttonClass} h-[43px] bg-indigo-600 text-white disabled:opacity-50`}><Plus size={16}/>Create monthly checklist</button>}
+        {isAdmin&&!workflow&&<button disabled={!clientId||!workflowProjects.length||busy} onClick={create} className={`${buttonClass} h-[43px] bg-indigo-600 text-white disabled:opacity-50`}><Plus size={16}/>Create monthly checklist</button>}
       </div>
       <p className="mt-3 text-xs text-slate-500">Choose a client and month, update the relevant sections, then save your changes.</p>
       {selectedClient&&<div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-500">
         <span>Account manager: <strong className="font-medium text-slate-700">{labelOf(selectedClient.accountManager)}</strong></span>
         <span>Scope: YouTube {selectedClient.scope?.youtube===false?'Excluded':'Included'}, Google Business Profile {selectedClient.scope?.googleBusinessProfile===false?'Excluded':'Included'}, Meta Ads {selectedClient.scope?.metaAds===false?'Excluded':'Included'}</span>
+      </div>}
+      {selectedClient&&<div className="mt-3 rounded-xl bg-slate-50 px-3 py-2.5 text-xs text-slate-600">
+        <p className="font-semibold text-slate-700">Monthly workflow follows project plans</p>
+        {workflowProjects.length?<ul className="mt-1 space-y-1">{workflowProjects.map(project=><li key={project._id}>{project.title} · {project.plan.name} ({project.plan.features.length} included features)</li>)}</ul>
+        :<p className="mt-1 text-amber-700">Assign a plan with selected features to an active project before creating this month’s workflow.</p>}
       </div>}
     </section>
 
@@ -566,8 +576,8 @@ export function MonthlyWorkflowPage({records,clients,isAdmin,user,search,targetW
         {Object.entries(groupedItems).map(([section,items],index)=><section key={section} className={`${cardClass} p-5`}>
           <WorkflowDisclosure title={section} summary={`${items.filter(item=>item.status==='completed').length}/${items.length} complete`} defaultOpen={index===0}>
             <div className="divide-y">{items.map(item=><div key={item.key} className="flex items-center justify-between gap-3 py-3 first:pt-1 last:pb-1">
-              <span className="text-sm text-slate-700">{item.label}</span>
-              <select aria-label={`Status: ${item.label}`} disabled={scopeExcludedKeys.has(item.key)} value={item.status} onChange={event=>updateItem(item.key,event.target.value)} className={`shrink-0 rounded-lg border px-2.5 py-1.5 text-xs font-medium disabled:cursor-not-allowed ${item.status==='completed'?'border-emerald-200 bg-emerald-50 text-emerald-700':item.status==='na'?'border-slate-200 bg-slate-100 text-slate-600':'border-amber-200 bg-amber-50 text-amber-800'}`}>
+              <span className="min-w-0 text-sm text-slate-700">{item.label}{(item.projectName||item.planName)&&<span className="mt-1 block text-xs text-slate-400">{[item.projectName,item.planName].filter(Boolean).join(' · ')}</span>}</span>
+              <select aria-label={`Status: ${item.label}`} disabled={item.scope?scope[item.scope]===false:scopeExcludedKeys.has(item.key)} value={item.status} onChange={event=>updateItem(item.key,event.target.value)} className={`shrink-0 rounded-lg border px-2.5 py-1.5 text-xs font-medium disabled:cursor-not-allowed ${item.status==='completed'?'border-emerald-200 bg-emerald-50 text-emerald-700':item.status==='na'?'border-slate-200 bg-slate-100 text-slate-600':'border-amber-200 bg-amber-50 text-amber-800'}`}>
                 <option value="pending">Pending</option><option value="completed">Completed</option><option value="na">N/A</option>
               </select>
             </div>)}</div>
@@ -575,8 +585,8 @@ export function MonthlyWorkflowPage({records,clients,isAdmin,user,search,targetW
         </section>)}
       </div>
 
-      <div className="grid gap-5 xl:grid-cols-2">
-        <section className={`${cardClass} p-5`}>
+      {(hasContentPlan||hasAdsPlan)&&<div className="grid gap-5 xl:grid-cols-2">
+        {hasContentPlan&&<section className={`${cardClass} p-5`}>
           <WorkflowDisclosure title="Monthly content deliverables" summary={`${draft.contentMetrics?.completed??0}/${draft.contentMetrics?.planned??0} complete`} defaultOpen>
           <p className="mt-1 text-sm text-slate-500">Compare planned content with verified completions.</p>
           <div className="mt-4 grid grid-cols-2 gap-3">
@@ -585,8 +595,8 @@ export function MonthlyWorkflowPage({records,clients,isAdmin,user,search,targetW
           </div>
           <label className="mt-3 block text-sm">Remarks<textarea rows={3} value={draft.contentMetrics?.remarks||''} onChange={event=>updateField('contentMetrics','remarks',event.target.value)} className={inputClass}/></label>
           </WorkflowDisclosure>
-        </section>
-        <section className={`${cardClass} p-5 ${!adsInScope?'opacity-75':''}`}>
+        </section>}
+        {hasAdsPlan&&<section className={`${cardClass} p-5 ${!adsInScope?'opacity-75':''}`}>
           <WorkflowDisclosure title="Meta Ads results" summary={!adsInScope?'N/A — out of scope':`${money(draft.adsMetrics?.spend)} · ${draft.adsMetrics?.leads||0} leads`}>
           <p className="mt-1 text-sm text-slate-500">{adsInScope?'Record monthly spend, lead volume and best creative.':'Meta Ads are excluded from this client’s package.'}</p>
           <div className="mt-4 grid grid-cols-3 gap-3">
@@ -597,18 +607,18 @@ export function MonthlyWorkflowPage({records,clients,isAdmin,user,search,targetW
           <label className="mt-3 block text-sm">Best creative<input disabled={!adsInScope} value={draft.adsMetrics?.bestCreative||''} onChange={event=>updateField('adsMetrics','bestCreative',event.target.value)} className={inputClass}/></label>
           <label className="mt-3 block text-sm">Remarks<textarea rows={2} disabled={!adsInScope} value={draft.adsMetrics?.remarks||''} onChange={event=>updateField('adsMetrics','remarks',event.target.value)} className={inputClass}/></label>
           </WorkflowDisclosure>
-        </section>
-      </div>
+        </section>}
+      </div>}
 
-      <section className={`${cardClass} p-5`}>
+      {hasReportingPlan&&<section className={`${cardClass} p-5`}>
         <WorkflowDisclosure title="Monthly performance report" summary={draft.performance?.achievements?'Notes added':'Add report notes'}>
         <div className="mt-4 grid gap-3 md:grid-cols-3">
           {[['achievements','Key achievements'],['issues','Issues / challenges'],['nextPriorities','Next month priorities']].map(([key,label])=><label key={key} className="text-sm">{label}<textarea rows={4} value={draft.performance?.[key]||''} onChange={event=>updateField('performance',key,event.target.value)} className={inputClass}/></label>)}
         </div>
         </WorkflowDisclosure>
-      </section>
+      </section>}
 
-      <section className={`${cardClass} p-5`}>
+      {hasFinalReviewPlan&&<section className={`${cardClass} p-5`}>
         <WorkflowDisclosure title="Final client review" summary={reviewComplete?'Reviewed':'Pending'}>
             <div className="flex flex-wrap items-start justify-between gap-4">
               <div><p className="text-sm text-slate-500">All checklist items must be completed or marked N/A before admin review.</p>
@@ -618,7 +628,7 @@ export function MonthlyWorkflowPage({records,clients,isAdmin,user,search,targetW
             </div>
             <label className="mt-4 block text-sm">Additional remarks<textarea rows={3} value={draft.finalReview?.additionalRemarks||''} onChange={event=>updateField('finalReview','additionalRemarks',event.target.value)} className={inputClass}/></label>
         </WorkflowDisclosure>
-      </section>
+      </section>}
     </div>}
   </div>;
 }
