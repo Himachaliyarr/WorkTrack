@@ -35,3 +35,21 @@ test('preserves custom plan features as workflow deliverables',()=>{
   assert.equal(items[0].section,'Other plan deliverables');
   assert.equal(items[0].label,'Monthly SEO review');
 });
+
+test('normalizes legacy workflow items to current plan features and preserves matching statuses',()=>{
+  const projects=[{_id:'project-1',title:'Marketing',plan:{name:'Growth',features:[
+    'Facebook Page Optimization',
+    'Prepare monthly report'
+  ]}}];
+  const previousItems=[
+    {key:'facebookProfile',label:'Facebook page details and profile are optimized',status:'completed'},
+    {key:'reportPrepared',label:'Monthly performance report is prepared',status:'completed'},
+    {key:'adsSetup',label:'Campaign setup, audience and budget are reviewed',status:'pending'},
+    {key:'unselected',label:'Unselected deliverable',status:'completed'}
+  ];
+
+  const items=createWorkflowItems({},projects,previousItems);
+
+  assert.deepEqual(items.map(item=>item.label),projects[0].plan.features);
+  assert.deepEqual(items.map(item=>item.status),['completed','completed']);
+});

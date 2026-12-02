@@ -2,7 +2,7 @@ import {Router} from 'express';
 import {Client,MarketingWorkflow,Project} from '../models.js';
 import {protect,adminOnly} from '../middleware/auth.js';
 import {asyncHandler} from '../middleware/asyncHandler.js';
-import {createWorkflowItems,excludedWorkflowKeys} from '../workflowChecklist.js';
+import {createWorkflowItems} from '../workflowChecklist.js';
 
 const r=Router();
 r.use(protect);
@@ -18,7 +18,23 @@ r.get('/',asyncHandler(async(req,res)=>{
     const assignedClients=await Client.find({accountManager:req.user._id}).distinct('_id');
     filter.client={$in:assignedClients};
   }
-  res.json(await workflowPopulate(MarketingWorkflow.find(filter).sort({reportingMonth:-1,updatedAt:-1})));
+  const workflows=await workflowPopulate(MarketingWorkflow.find(filter).sort({reportingMonth:-1,updatedAt:-1}));
+  const clientIds=[...new Set(workflows.map(workflow=>String(workflow.client?._id||workflow.client)))];
+  const projects=clientIds.length?await Project.find({
+    client:{$in:clientIds},
+    status:'active',
+    plan:{$ne:null}
+  }).populate('plan','name features'):[];
+  const projectsByClient=new Map();
+  projects.forEach(project=>{
+    const clientId=String(project.client);
+    projectsByClient.set(clientId,[...(projectsByClient.get(clientId)||[]),project]);
+  });
+  workflows.forEach(workflow=>{
+    const clientId=String(workflow.client?._id||workflow.client);
+    workflow.items=createWorkflowItems(workflow.scope,projectsByClient.get(clientId)||[],workflow.items);
+  });
+  res.json(workflows);
 }));
 
 r.post('/',adminOnly,asyncHandler(async(req,res)=>{
@@ -64,10 +80,15 @@ r.patch('/:id',asyncHandler(async(req,res)=>{
 
   if(req.body.items!==undefined){
     if(!Array.isArray(req.body.items))return res.status(400).json({message:'Checklist items must be an array'});
-    const excluded=excludedWorkflowKeys(workflow.scope);
     const statusByKey=new Map(req.body.items.map(item=>[item.key,item.status]));
+    const projects=await Project.find({
+      client:workflow.client,
+      status:'active',
+      plan:{$ne:null}
+    }).populate('plan','name features');
+    workflow.items=createWorkflowItems(workflow.scope,projects,workflow.items);
     workflow.items.forEach(item=>{
-      if((item.scope&&workflow.scope[item.scope]===false)||excluded.has(item.key)){item.status='na';return}
+      if(item.scope&&workflow.scope[item.scope]===false){item.status='na';return}
       const status=statusByKey.get(item.key);
       if(status!==undefined)item.status=status;
     });
