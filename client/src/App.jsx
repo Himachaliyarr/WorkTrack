@@ -1,4 +1,4 @@
-import React,{useCallback,useEffect,useState} from 'react';
+import React,{useCallback,useEffect,useRef,useState} from 'react';
 import {BarChart3,Bell,CalendarDays,CheckCircle2,ClipboardCheck,CheckSquare,ChevronDown,FolderKanban,Layers,LayoutDashboard,LogOut,Menu,Moon,Search,Settings,Sun,Users,UserRound,X} from 'lucide-react';
 import api from './api';
 import {AuthPage,Dashboard,ManagementPage,MonthlyWorkflowPage,RecordForm,ReportsPage,SettingsPage,Toast} from './Management';
@@ -35,6 +35,7 @@ function App(){
   const [workflowTarget,setWorkflowTarget]=useState(null);
   const [dashboard,setDashboard]=useState(null);
   const [records,setRecords]=useState({clients:[],employees:[],plans:[],projects:[],tasks:[],workflows:[]});
+  const syncing=useRef(false);
   const isAdmin=user?.role==='admin';
 
   useEffect(()=>{
@@ -101,7 +102,21 @@ function App(){
   },[isAdmin,logout]);
 
   useEffect(()=>{
-    if(token)refresh().catch(()=>{});
+    if(!token)return undefined;
+    const sync=async()=>{
+      if(document.visibilityState==='hidden'||syncing.current)return;
+      syncing.current=true;
+      try{await refresh()}
+      catch(err){setError(err.response?.data?.message||'Unable to refresh data automatically. Retrying soon.')}
+      finally{syncing.current=false}
+    };
+    sync();
+    const interval=window.setInterval(sync,30_000);
+    document.addEventListener('visibilitychange',sync);
+    return ()=>{
+      window.clearInterval(interval);
+      document.removeEventListener('visibilitychange',sync);
+    };
   },[token,refresh]);
 
   const onLogin=result=>{
@@ -189,9 +204,10 @@ function App(){
 
   async function saveWorkflow(workflow,values){
     try{
-      await api.patch(`/workflows/${workflow._id}`,values);
+      const response=await api.patch(`/workflows/${workflow._id}`,values);
       notify('Monthly workflow saved');
       await refresh();
+      return response.data;
     }catch(err){
       notify(err.response?.data?.message||'Unable to save monthly workflow');
       throw err;

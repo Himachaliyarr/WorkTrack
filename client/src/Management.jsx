@@ -1,4 +1,4 @@
-import React,{useEffect,useState} from 'react';
+import React,{useEffect,useRef,useState} from 'react';
 import {Activity,Archive,CalendarDays,CheckCircle2,CheckSquare,Clock3,Download,Edit2,FolderKanban,Plus,RotateCcw,Users,Trash2,X,Save,ClipboardCheck,ChevronDown} from 'lucide-react';
 import api from './api';
 
@@ -179,6 +179,15 @@ const columns={
   tasks:['Task','Project','Assignee','Status','Progress','Due date']
 };
 const headings={clients:'Clients',employees:'Employees',plans:'Plans',projects:'Projects',tasks:'Tasks'};
+const planFeatureGroups=[
+  {label:'Social profiles',features:['Facebook Page Optimization','Instagram Profile Optimization','LinkedIn Company Profile Optimization','YouTube Channel Optimization']},
+  {label:'Google Business Profile',features:['Business details and profile','Photos, services and business hours','Reviews and responses']},
+  {label:'Monthly content',features:['Content plan and calendar','Copy and creative production','Client approvals','Scheduling and publishing']},
+  {label:'Meta Ads',features:['Campaign setup and budget','Monitoring and optimization','Spend, leads, CPL and creative tracking']},
+  {label:'Monthly reporting',features:['Performance and insights review','Prepare monthly report','Share report with client']},
+  {label:'Final review',features:['Verify planned and published content','Verify Meta Ads results','Client status and next-month priorities']}
+];
+const standardPlanFeatures=new Set(planFeatureGroups.flatMap(group=>group.features));
 
 export function ManagementPage({type,records,clients,employees,plans,projects,search,isAdmin,user,onCreate,onEdit,onDelete,onToggleEmployee,onArchiveClient,onQuickStatus,onViewUpdates}){
   const [taskView,setTaskView]=useState('table');
@@ -292,7 +301,7 @@ const fieldSets={
     {key:'name',label:'Plan name',required:true},
     {key:'price',label:'Price',type:'number',min:0},
     {key:'description',label:'Description',type:'textarea'},
-    {key:'features',label:'Features (comma separated)',type:'textarea'}
+    {key:'features',label:'Select included services',type:'checkboxGroup'}
   ],
   projects:[
     {key:'title',label:'Project title',required:true},
@@ -332,7 +341,7 @@ function initialValues(type,record){
     const value=record?.[field.key];
     if(field.type==='checkbox')return [field.key,value??true];
     if(field.type==='date')return [field.key,toInputDate(value)];
-    if(field.key==='features')return [field.key,Array.isArray(value)?value.join(', '):value||''];
+    if(field.type==='checkboxGroup')return [field.key,Array.isArray(value)?value:[]];
     if(field.type==='select')return [field.key,idOf(value)||field.options?.[0]||''];
     if(field.key==='progress')return [field.key,value??0];
     if(field.key==='status')return [field.key,value||field.options?.[0]||''];
@@ -349,7 +358,7 @@ export function RecordForm({type,record,isAdmin,onClose,onSave,clients,plans,pro
     event.preventDefault();
     setBusy(true);
     const payload={...values};
-    if(type==='plans')payload.features=String(values.features||'').split(',').map(item=>item.trim()).filter(Boolean);
+    if(type==='plans')payload.features=Array.isArray(values.features)?values.features:[];
     if(type==='clients'){
       payload.scope={youtube:values.youtubeInScope,googleBusinessProfile:values.gbpInScope,metaAds:values.metaAdsInScope};
       delete payload.youtubeInScope;
@@ -364,7 +373,23 @@ export function RecordForm({type,record,isAdmin,onClose,onSave,clients,plans,pro
   const options={clients:clients.filter(client=>client.active!==false||String(client._id)===String(idOf(record?.client))),plans,projects,employees:employees.filter(employee=>employee.active||String(employee._id)===String(idOf(record?.accountManager)))};
   return <div className="fixed inset-0 bg-slate-950/50 z-50 grid place-items-center p-4 overflow-y-auto"><form onSubmit={submit} className="bg-white w-full max-w-xl rounded-2xl p-6 shadow-xl my-auto">
     <div className="flex justify-between items-center mb-5"><h2 className="text-xl font-bold">{record?(isTaskUpdate?'Update assigned task':`Edit ${type.slice(0,-1)}`):`Add ${type==='employees'?'employee':type.slice(0,-1)}`}</h2><button type="button" aria-label="Close" onClick={onClose}><X/></button></div>
-    <div className="grid sm:grid-cols-2 gap-3">{fields.map(field=><label key={field.key} className={`block ${field.type==='textarea'?'sm:col-span-2':''}`}>
+    <div className="grid sm:grid-cols-2 gap-3">{fields.map(field=>field.type==='checkboxGroup'?<fieldset key={field.key} className="sm:col-span-2">
+      <legend className="text-sm font-medium">{field.label}</legend>
+      <div className="mt-2 grid gap-3 md:grid-cols-2">{planFeatureGroups.map(group=><section key={group.label} className="rounded-xl border border-slate-200 p-3">
+        <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">{group.label}</h3>
+        <div className="space-y-2">{group.features.map(feature=><label key={feature} className="flex cursor-pointer items-start gap-2 text-sm text-slate-700">
+          <input type="checkbox" checked={values.features.includes(feature)} onChange={event=>setValues({...values,features:event.target.checked?[...values.features,feature]:values.features.filter(item=>item!==feature)})} className="mt-0.5"/>
+          <span>{feature}</span>
+        </label>)}</div>
+      </section>)}</div>
+      {values.features.some(feature=>!standardPlanFeatures.has(feature))&&<section className="mt-3 rounded-xl border border-amber-200 bg-amber-50 p-3">
+        <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-amber-800">Existing custom features</h3>
+        <div className="space-y-2">{values.features.filter(feature=>!standardPlanFeatures.has(feature)).map(feature=><label key={feature} className="flex cursor-pointer items-start gap-2 text-sm text-slate-700">
+          <input type="checkbox" checked onChange={event=>setValues({...values,features:event.target.checked?values.features:values.features.filter(item=>item!==feature)})} className="mt-0.5"/>
+          <span>{feature}</span>
+        </label>)}</div>
+      </section>}
+    </fieldset>:<label key={field.key} className={`block ${field.type==='textarea'?'sm:col-span-2':''}`}>
       {field.type!=='checkbox'&&<span className="text-sm font-medium">{field.label}</span>}
       {field.type==='select'?<select required={field.required} value={values[field.key]||''} onChange={event=>setValues({...values,[field.key]:event.target.value})} className={inputClass}>
         {field.optionKey&&field.key!=='plan'&&field.key!=='assignedTo'&&<option value="">Select…</option>}
@@ -385,6 +410,10 @@ function currentReportingMonth(){
   return `${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}`;
 }
 
+function copyWorkflow(workflow){
+  return workflow?JSON.parse(JSON.stringify(workflow)):null;
+}
+
 function WorkflowDisclosure({title,summary,defaultOpen=false,children}){
   const [open,setOpen]=useState(defaultOpen);
   return <div>
@@ -399,7 +428,11 @@ export function MonthlyWorkflowPage({records,clients,isAdmin,user,search,targetW
   const [clientId,setClientId]=useState('');
   const [month,setMonth]=useState(currentReportingMonth);
   const [draft,setDraft]=useState(null);
+  const [savedSnapshot,setSavedSnapshot]=useState(null);
+  const [remoteUpdateAvailable,setRemoteUpdateAvailable]=useState(false);
   const [busy,setBusy]=useState(false);
+  const [saveError,setSaveError]=useState('');
+  const activeSelection=useRef('');
   const query=search.trim().toLowerCase();
   const availableClients=clients.filter(client=>client.active!==false&&(isAdmin||String(idOf(client.accountManager))===String(user?.id)));
   const visibleClients=availableClients.filter(client=>!query||`${client.companyName} ${client.contactPerson||''}`.toLowerCase().includes(query));
@@ -418,7 +451,23 @@ export function MonthlyWorkflowPage({records,clients,isAdmin,user,search,targetW
   },[targetWorkflow]);
 
   useEffect(()=>{
-    setDraft(workflow?JSON.parse(JSON.stringify(workflow)):null);
+    const selectionKey=`${clientId}|${month}`;
+    const latest=copyWorkflow(workflow);
+    if(activeSelection.current!==selectionKey){
+      activeSelection.current=selectionKey;
+      setDraft(latest);
+      setSavedSnapshot(latest);
+      setRemoteUpdateAvailable(false);
+      return;
+    }
+    const localHasChanges=Boolean(draft&&savedSnapshot&&JSON.stringify(draft)!==JSON.stringify(savedSnapshot));
+    if(!localHasChanges){
+      setDraft(latest);
+      setSavedSnapshot(latest);
+      setRemoteUpdateAvailable(false);
+    }else if(JSON.stringify(latest)!==JSON.stringify(savedSnapshot)){
+      setRemoteUpdateAvailable(true);
+    }
   },[clientId,month,workflow?._id,workflow?.updatedAt]);
 
   const groupedItems=(draft?.items||[]).reduce((groups,item)=>{
@@ -433,7 +482,7 @@ export function MonthlyWorkflowPage({records,clients,isAdmin,user,search,targetW
   const scope=draft?.scope||{};
   const adsInScope=scope.metaAds!==false;
   const reviewComplete=Boolean(draft?.finalReview?.reviewedAt);
-  const hasChanges=Boolean(workflow&&draft&&JSON.stringify(draft)!==JSON.stringify(workflow));
+  const hasChanges=Boolean(workflow&&draft&&savedSnapshot&&JSON.stringify(draft)!==JSON.stringify(savedSnapshot));
   const scopeExcludedKeys=new Set([
     ...(scope.youtube===false?['youtubeProfile']:[]),
     ...(scope.googleBusinessProfile===false?['gbpInformation','gbpPhotos','gbpReviews']:[]),
@@ -451,9 +500,15 @@ export function MonthlyWorkflowPage({records,clients,isAdmin,user,search,targetW
   async function save(patch){
     if(!workflow)return;
     setBusy(true);
+    setSaveError('');
     try{
-      await onSave(workflow,patch||draft);
-    }catch{
+      const saved=await onSave(workflow,patch||draft);
+      const snapshot=copyWorkflow(saved||patch||draft);
+      setDraft(snapshot);
+      setSavedSnapshot(snapshot);
+      setRemoteUpdateAvailable(false);
+    }catch(err){
+      setSaveError(err.response?.data?.message||err.message||'Unable to save workflow');
       return;
     }finally{
       setBusy(false);
@@ -470,8 +525,8 @@ export function MonthlyWorkflowPage({records,clients,isAdmin,user,search,targetW
   return <div className="space-y-5">
     <section className={`${cardClass} p-5`}>
       <div className="flex flex-wrap items-end gap-3">
-        <label className="min-w-[220px] flex-1"><span className="text-sm font-medium">Client</span><select value={clientId} onChange={event=>setClientId(event.target.value)} className={inputClass}><option value="">Select client</option>{visibleClients.map(client=><option key={client._id} value={client._id}>{client.companyName}</option>)}</select></label>
-        <label><span className="text-sm font-medium">Reporting month</span><input type="month" value={month} onChange={event=>setMonth(event.target.value)} className={inputClass}/></label>
+        <label className="min-w-[220px] flex-1"><span className="text-sm font-medium">Client</span><select value={clientId} onChange={event=>{if(hasChanges&&!window.confirm('Discard your unsaved changes?'))return;setClientId(event.target.value)}} className={inputClass}><option value="">Select client</option>{visibleClients.map(client=><option key={client._id} value={client._id}>{client.companyName}</option>)}</select></label>
+        <label><span className="text-sm font-medium">Reporting month</span><input type="month" value={month} onChange={event=>{if(hasChanges&&!window.confirm('Discard your unsaved changes?'))return;setMonth(event.target.value)}} className={inputClass}/></label>
         {isAdmin&&!workflow&&<button disabled={!clientId||busy} onClick={create} className={`${buttonClass} h-[43px] bg-indigo-600 text-white disabled:opacity-50`}><Plus size={16}/>Create monthly checklist</button>}
       </div>
       <p className="mt-3 text-xs text-slate-500">Choose a client and month, update the relevant sections, then save your changes.</p>
@@ -500,6 +555,12 @@ export function MonthlyWorkflowPage({records,clients,isAdmin,user,search,targetW
         </div>
         <div className="mt-4 h-2 overflow-hidden rounded-full bg-slate-100"><div className="h-full rounded-full bg-indigo-600 transition-all" style={{width:`${completion}%`}}/></div>
       </section>
+
+      {remoteUpdateAvailable&&<div role="status" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+        <span>This workflow changed elsewhere. Your unsaved edits are safe.</span>
+        <button type="button" onClick={()=>{const latest=copyWorkflow(workflow);setDraft(latest);setSavedSnapshot(latest);setRemoteUpdateAvailable(false)}} className="font-semibold underline">Load latest version</button>
+      </div>}
+      {saveError&&<p role="alert" className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{saveError}</p>}
 
       <div className="grid gap-5 xl:grid-cols-2">
         {Object.entries(groupedItems).map(([section,items],index)=><section key={section} className={`${cardClass} p-5`}>
