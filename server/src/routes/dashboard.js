@@ -7,16 +7,32 @@ const r=Router();
 r.use(protect);
 
 r.get('/',asyncHandler(async(_req,res)=>{
-  const [clients,projects,tasks,completed,updates,taskList,projectList]=await Promise.all([
+  const currentWeekStart=new Date();
+  currentWeekStart.setUTCHours(0,0,0,0);
+  currentWeekStart.setUTCDate(currentWeekStart.getUTCDate()-((currentWeekStart.getUTCDay()+6)%7));
+  const trendStart=new Date(currentWeekStart);
+  trendStart.setUTCDate(trendStart.getUTCDate()-21);
+  const [clients,projects,tasks,completed,updates,taskList,projectList,weeklyActivityCounts]=await Promise.all([
     Client.countDocuments(),
     Project.countDocuments({status:'active'}),
     Task.countDocuments(),
     Task.countDocuments({status:'completed'}),
     TaskUpdate.find().populate('employee','name').populate({path:'task',populate:{path:'project',populate:{path:'client',select:'companyName'}}}).sort({createdAt:-1}).limit(8),
     Task.find({status:{$ne:'completed'}}).populate({path:'project',populate:{path:'client',select:'companyName'}}).sort({dueDate:1}).limit(6),
-    Project.find().populate('client','companyName').populate('plan')
+    Project.find().populate('client','companyName').populate('plan'),
+    TaskUpdate.aggregate([
+      {$match:{createdAt:{$gte:trendStart}}},
+      {$group:{_id:{$dateTrunc:{date:'$createdAt',unit:'week',startOfWeek:'monday',timezone:'UTC'}},count:{$sum:1}}},
+      {$sort:{_id:1}}
+    ])
   ]);
-  res.json({clients,projects,tasks,completed,pending:tasks-completed,updates,taskList,projectList});
+  const activityByWeek=new Map(weeklyActivityCounts.map(item=>[new Date(item._id).toISOString().slice(0,10),item.count]));
+  const weeklyActivity=Array.from({length:4},(_,index)=>{
+    const weekStart=new Date(currentWeekStart);
+    weekStart.setUTCDate(weekStart.getUTCDate()+(index-3)*7);
+    return {weekStart:weekStart.toISOString(),count:activityByWeek.get(weekStart.toISOString().slice(0,10))||0};
+  });
+  res.json({clients,projects,tasks,completed,pending:tasks-completed,updates,taskList,projectList,weeklyActivity});
 }));
 
 export default r;

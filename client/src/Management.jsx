@@ -1,5 +1,5 @@
 import React,{useState} from 'react';
-import {Activity,CheckCircle2,Clock3,Download,Edit2,Plus,Trash2,X} from 'lucide-react';
+import {Activity,CalendarDays,CheckCircle2,Clock3,Download,Edit2,FolderKanban,Plus,Users,Trash2,X} from 'lucide-react';
 import api from './api';
 
 const cardClass='bg-white rounded-2xl border border-slate-200';
@@ -8,7 +8,7 @@ const inputClass='mt-1 w-full border border-slate-200 rounded-xl px-3 py-2.5 out
 
 function idOf(value){return value&&typeof value==='object'?value._id:value}
 function labelOf(value){return value&&typeof value==='object'?value.name||value.companyName||value.title:'—'}
-function money(value){return new Intl.NumberFormat(undefined,{style:'currency',currency:'USD',maximumFractionDigits:0}).format(Number(value)||0)}
+function money(value){return new Intl.NumberFormat('en-IN',{style:'currency',currency:'INR',maximumFractionDigits:0}).format(Number(value)||0)}
 
 export function AuthPage({onLogin}){
   const [mode,setMode]=useState('login');
@@ -48,8 +48,13 @@ export function AuthPage({onLogin}){
 
 export function Dashboard({data,clients,projects,tasks,search,isAdmin,onAddClient,onOpenSection}){
   const completed=tasks.filter(task=>task.status==='completed').length;
-  const outstanding=tasks.length-completed;
+  const inProgress=tasks.filter(task=>task.status==='in-progress').length;
+  const pending=tasks.filter(task=>task.status==='pending').length;
   const activeProjects=projects.filter(project=>project.status==='active').length;
+  const overallProgress=tasks.length?Math.round(tasks.reduce((sum,task)=>sum+(task.progress||0),0)/tasks.length):0;
+  const completedAngle=tasks.length?completed/tasks.length*100:0;
+  const inProgressAngle=tasks.length?(completed+inProgress)/tasks.length*100:0;
+  const ringStyle={background:tasks.length?`conic-gradient(#10b981 0 ${completedAngle}%, #6366f1 ${completedAngle}% ${inProgressAngle}%, #f59e0b ${inProgressAngle}% 100%)`:'#e2e8f0'};
   const query=search.trim().toLowerCase();
   const summaries=clients.map(client=>{
     const clientProjects=projects.filter(project=>String(idOf(project.client))===String(client._id));
@@ -59,34 +64,83 @@ export function Dashboard({data,clients,projects,tasks,search,isAdmin,onAddClien
     return {client,clientProjects,clientTasks,progress};
   }).filter(item=>!query||JSON.stringify(item).toLowerCase().includes(query)).slice(0,6);
   const taskList=(data?.taskList||[]).filter(task=>!query||JSON.stringify(task).toLowerCase().includes(query));
-  const updates=data?.updates||[];
+  const updates=(data?.updates||[]).filter(update=>!query||JSON.stringify(update).toLowerCase().includes(query));
   return <>
     <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4 mb-5">
-      <Stat title="Clients" value={clients.length} icon="clients" caption="Active client records"/>
-      <Stat title="Active projects" value={activeProjects} icon="projects" caption={`${projects.length} total projects`}/>
-      <Stat title="Completed tasks" value={completed} icon="completed" caption={`${tasks.length} total tasks`}/>
-      <Stat title="Open tasks" value={outstanding} icon="open" caption="Not yet completed"/>
+      <DashboardStat title="Total clients" value={clients.length} icon={Users} detail="Client accounts" tone="blue"/>
+      <DashboardStat title="Active projects" value={activeProjects} icon={FolderKanban} detail={`${projects.length} projects total`} tone="green"/>
+      <DashboardStat title="Completed work" value={completed} icon={CheckCircle2} detail={`${tasks.length} tasks total`} tone="mint"/>
+      <DashboardStat title="Pending tasks" value={pending} icon={Clock3} detail={`${inProgress} currently in progress`} tone="amber"/>
     </div>
-    <div className="grid grid-cols-1 2xl:grid-cols-[1.6fr_1fr] gap-5">
+    <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.65fr)_minmax(280px,0.9fr)] gap-5">
       <div className="space-y-5">
         <section className={`${cardClass} p-5`}>
-          <div className="flex flex-wrap justify-between items-center gap-3 mb-4"><div><h2 className="font-bold text-lg">Client progress</h2><p className="text-sm text-slate-500">Progress is calculated from recorded task completion.</p></div>{isAdmin&&<button onClick={onAddClient} className={`${buttonClass} bg-indigo-600 text-white`}><Plus size={16}/>Add client</button>}</div>
-          {summaries.length?<div className="overflow-x-auto"><table className="w-full text-sm"><thead className="bg-slate-50 text-slate-500"><tr>{['Client','Projects','Tasks','Progress','Status'].map(title=><th key={title} className="px-3 py-3 text-left font-medium">{title}</th>)}</tr></thead><tbody>{summaries.map(({client,clientProjects,clientTasks,progress})=><tr key={client._id} className="border-t"><td className="px-3 py-3 font-semibold">{client.companyName}</td><td className="px-3 py-3">{clientProjects.length}</td><td className="px-3 py-3">{clientTasks.length}</td><td className="px-3 py-3 min-w-32"><Progress value={progress}/></td><td className="px-3 py-3"><Status value={client.active===false?'Inactive':'Active'}/></td></tr>)}</tbody></table></div>:<EmptyState message={query?'No clients match your search.':'No clients yet. Add a client to get started.'}/>}
-          {clients.length>6&&<button onClick={()=>onOpenSection('Clients')} className="mt-4 text-indigo-600 text-sm font-medium">View all clients</button>}
+          <div className="flex flex-wrap justify-between items-center gap-3 mb-5"><div><h2 className="font-bold text-lg flex items-center gap-2"><Activity size={18} className="text-indigo-600"/>Work progress overview</h2><p className="text-sm text-slate-500 mt-1">Current task completion at a glance.</p></div><span className="text-sm text-slate-500">{tasks.length} tasks</span></div>
+          <div className="grid grid-cols-1 md:grid-cols-[150px_minmax(110px,0.7fr)_minmax(0,1.3fr)] items-center gap-5">
+            <div className="mx-auto grid h-36 w-36 place-items-center rounded-full" style={ringStyle}><div className="grid h-24 w-24 place-content-center rounded-full bg-white text-center"><span className="text-2xl font-bold text-slate-900">{overallProgress}%</span><span className="text-[11px] text-slate-500">Overall progress</span></div></div>
+            <div className="space-y-4">
+              {[['Completed',completed,'bg-emerald-500'],['In progress',inProgress,'bg-indigo-500'],['Pending',pending,'bg-amber-500']].map(([label,count,color])=><div key={label} className="flex items-center gap-2"><span className={`h-3 w-3 shrink-0 rounded-full ${color}`}/><div><p className="text-sm font-medium">{label}</p><p className="text-xs text-slate-500">{count} {count===1?'task':'tasks'}</p></div></div>)}
+            </div>
+            <WeeklyActivityChart weeks={data?.weeklyActivity||[]}/>
+          </div>
         </section>
         <section className={`${cardClass} p-5`}>
-          <div className="flex justify-between items-center mb-4"><h2 className="font-bold text-lg">Task status</h2><span className="text-sm text-slate-500">{tasks.length} tasks</span></div>
-          <div className="space-y-4">
-            {[['Completed',completed,'bg-emerald-500'],['In progress',tasks.filter(task=>task.status==='in-progress').length,'bg-indigo-500'],['Pending',tasks.filter(task=>task.status==='pending').length,'bg-amber-500']].map(([label,count,color])=><div key={label}><div className="flex justify-between text-sm mb-1"><span>{label}</span><span className="text-slate-500">{count}</span></div><div className="h-2 rounded-full bg-slate-100"><div className={`h-2 rounded-full ${color}`} style={{width:`${tasks.length?Math.round(count/tasks.length*100):0}%`}}/></div></div>)}
-          </div>
+          <div className="flex flex-wrap justify-between items-center gap-3 mb-4"><div><h2 className="font-bold text-lg flex items-center gap-2"><Users size={18} className="text-indigo-600"/>Clients overview</h2><p className="text-sm text-slate-500 mt-1">Progress by client and project.</p></div><div className="flex items-center gap-3">{isAdmin&&<button onClick={onAddClient} className={`${buttonClass} bg-indigo-600 text-white`}><Plus size={16}/>Add client</button>}<button onClick={()=>onOpenSection('Clients')} className="text-sm font-medium text-indigo-600">View all →</button></div></div>
+          {summaries.length?<div className="overflow-x-auto"><table className="w-full text-sm"><thead className="bg-slate-50 text-slate-500"><tr>{['Client','Projects','Progress','Status'].map(title=><th key={title} className="px-3 py-3 text-left font-medium">{title}</th>)}</tr></thead><tbody>{summaries.map(({client,clientProjects,clientTasks,progress})=><tr key={client._id} className="border-t"><td className="px-3 py-3 font-semibold">{client.companyName}</td><td className="px-3 py-3">{clientProjects.length}</td><td className="px-3 py-3 min-w-32"><Progress value={progress}/><span className="sr-only">{clientTasks.length} tasks</span></td><td className="px-3 py-3"><Status value={client.active===false?'Inactive':'Active'}/></td></tr>)}</tbody></table></div>:<EmptyState message={query?'No clients match your search.':'No clients yet. Add a client to get started.'}/>}
         </section>
       </div>
       <div className="space-y-5">
-        <section className={`${cardClass} p-5`}><h2 className="font-bold text-lg flex items-center gap-2 mb-4"><Activity className="text-indigo-600"/>Recent activity</h2>{updates.length?<div className="space-y-4">{updates.slice(0,6).map(update=><div key={update._id} className="border-b last:border-0 pb-3 last:pb-0"><p className="text-sm font-medium">{update.employee?.name||'Team member'}{update.status?` · ${update.status}`:''}</p><p className="text-sm text-slate-600 mt-1">{update.message||update.task?.title||'Task updated'}</p><p className="text-xs text-slate-400 mt-1">{new Date(update.createdAt).toLocaleString()}</p></div>)}</div>:<EmptyState message="Task updates will appear here."/ >}</section>
-        <section className={`${cardClass} p-5`}><h2 className="font-bold text-lg flex items-center gap-2 mb-4"><Clock3 className="text-indigo-600"/>Upcoming tasks</h2>{taskList.length?<div className="space-y-3">{taskList.slice(0,6).map(task=><div key={task._id} className="border-b last:border-0 pb-3 last:pb-0"><p className="font-medium text-sm">{task.title}</p><p className="text-xs text-slate-500 mt-1">{task.project?.client?.companyName||task.project?.title||'Project'} · {task.dueDate?new Date(task.dueDate).toLocaleDateString():'No due date'}</p><Status value={task.status}/></div>)}</div>:<EmptyState message={query?'No tasks match your search.':'No open tasks.'}/>}</section>
+        <section className={`${cardClass} p-5`}><div className="flex items-center justify-between mb-4"><h2 className="font-bold text-lg flex items-center gap-2"><Activity size={18} className="text-indigo-600"/>Recent activity</h2></div>{updates.length?<div className="space-y-4">{updates.slice(0,6).map(update=><div key={update._id} className="flex gap-3 border-b last:border-0 pb-3 last:pb-0"><span className="mt-0.5 grid h-8 w-8 shrink-0 place-items-center rounded-full bg-indigo-50 text-xs font-semibold text-indigo-700">{(update.employee?.name||'T').slice(0,2).toUpperCase()}</span><div className="min-w-0"><p className="text-sm font-medium">{update.employee?.name||'Team member'}{update.status?` · ${update.status}`:''}</p><p className="text-sm text-slate-600 mt-1">{update.message||update.task?.title||'Task updated'}</p><p className="text-xs text-slate-400 mt-1">{new Date(update.createdAt).toLocaleString()}</p></div></div>)}</div>:<EmptyState message={query?'No activity matches your search.':'Task updates will appear here.'}/>}</section>
+        <section className={`${cardClass} p-5`}><div className="flex items-center justify-between gap-3 mb-4"><h2 className="font-bold text-lg flex items-center gap-2"><CalendarDays size={18} className="text-indigo-600"/>Upcoming deadlines</h2><button onClick={()=>onOpenSection('Tasks')} className="text-sm font-medium text-indigo-600">View all →</button></div>{taskList.length?<div className="space-y-3">{taskList.slice(0,5).map(task=><div key={task._id} className="flex gap-3 border-b last:border-0 pb-3 last:pb-0"><span className={`mt-1 h-9 w-1 shrink-0 rounded-full ${task.status==='in-progress'?'bg-indigo-500':'bg-amber-500'}`}/><div className="min-w-0 flex-1"><p className="font-medium text-sm">{task.project?.client?.companyName||labelOf(task.project)} · {task.project?.title||'Project'}</p><p className="text-xs text-slate-600 mt-1">{task.title}</p><p className="text-xs text-slate-500 mt-1">{task.dueDate?new Date(task.dueDate).toLocaleDateString():'No due date'} · <span className="capitalize">{task.status}</span></p></div></div>)}</div>:<EmptyState message={query?'No tasks match your search.':'No upcoming tasks.'}/>}</section>
       </div>
     </div>
   </>;
+}
+
+function DashboardStat({title,value,icon:Icon,detail,tone}){
+  const tones={
+    blue:{card:'border-blue-100 bg-blue-50/70',icon:'bg-blue-100 text-blue-700'},
+    green:{card:'border-emerald-100 bg-emerald-50/70',icon:'bg-emerald-100 text-emerald-700'},
+    mint:{card:'border-teal-100 bg-teal-50/70',icon:'bg-teal-100 text-teal-700'},
+    amber:{card:'border-amber-100 bg-amber-50/80',icon:'bg-amber-100 text-amber-700'}
+  };
+  return <section className={`rounded-2xl border p-4 ${tones[tone].card}`}>
+    <div className="flex items-center justify-between gap-3">
+      <div><p className="text-sm text-slate-700">{title}</p><p className="mt-1 text-2xl font-bold text-slate-900">{value}</p><p className="mt-1 text-xs text-slate-500">{detail}</p></div>
+      <span className={`grid h-11 w-11 shrink-0 place-items-center rounded-xl ${tones[tone].icon}`}><Icon size={22}/></span>
+    </div>
+  </section>;
+}
+
+function WeeklyActivityChart({weeks}){
+  if(!weeks.length)return <p className="text-sm text-slate-500">Weekly activity will appear here.</p>;
+  const left=34;
+  const right=500;
+  const top=18;
+  const bottom=166;
+  const maxValue=Math.max(4,...weeks.map(week=>week.count));
+  const scaleMax=Math.ceil(maxValue/4)*4;
+  const points=weeks.map((week,index)=>({
+    ...week,
+    x:weeks.length===1?(left+right)/2:left+index*(right-left)/(weeks.length-1),
+    y:bottom-(week.count/scaleMax)*(bottom-top)
+  }));
+  const line=points.map((point,index)=>`${index?'L':'M'} ${point.x} ${point.y}`).join(' ');
+  const area=`${line} L ${points[points.length-1].x} ${bottom} L ${points[0].x} ${bottom} Z`;
+  const ticks=Array.from({length:5},(_,index)=>scaleMax-index*(scaleMax/4));
+  return <div className="min-w-0">
+    <div className="mb-1 flex items-center justify-between gap-2"><h3 className="text-sm font-semibold">Weekly task activity</h3><span className="text-[11px] text-slate-500">Updates</span></div>
+    <svg role="img" aria-label="Task updates per week over the last four weeks" viewBox="0 0 520 205" className="w-full overflow-visible">
+      <defs><linearGradient id="activity-fill" x1="0" x2="0" y1="0" y2="1"><stop offset="0%" stopColor="#6366f1" stopOpacity=".22"/><stop offset="100%" stopColor="#6366f1" stopOpacity="0"/></linearGradient></defs>
+      {ticks.map(value=>{
+        const y=bottom-(value/scaleMax)*(bottom-top);
+        return <g key={value}><line x1={left} x2={right} y1={y} y2={y} stroke="#e2e8f0" strokeDasharray="3 4"/><text x="25" y={y+3} textAnchor="end" fill="#64748b" fontSize="10">{value}</text></g>;
+      })}
+      <path d={area} fill="url(#activity-fill)"/>
+      <path d={line} fill="none" stroke="#6366f1" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"/>
+      {points.map(point=><g key={point.weekStart}><circle cx={point.x} cy={point.y} r="4" fill="white" stroke="#6366f1" strokeWidth="3"/><text x={point.x} y={Math.max(top+11,point.y-10)} textAnchor="middle" fill="#3730a3" fontSize="10" fontWeight="600">{point.count}</text><text x={point.x} y="192" textAnchor="middle" fill="#64748b" fontSize="10">{new Date(point.weekStart).toLocaleDateString(undefined,{month:'short',day:'numeric'})}</text></g>)}
+    </svg>
+  </div>;
 }
 
 function Stat({title,value,icon,caption}){
