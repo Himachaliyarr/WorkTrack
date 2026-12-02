@@ -6,8 +6,9 @@ import {asyncHandler} from '../middleware/asyncHandler.js';
 const r=Router();
 r.use(protect);
 
-r.get('/',asyncHandler(async(_req,res)=>{
-  res.json(await Task.find().populate({path:'project',populate:{path:'client',select:'companyName'}}).populate('assignedTo','name').sort({dueDate:1,createdAt:-1}));
+r.get('/',asyncHandler(async(req,res)=>{
+  const filter=req.user.role==='admin'?{}:{assignedTo:req.user._id};
+  res.json(await Task.find(filter).populate({path:'project',populate:{path:'client',select:'companyName'}}).populate('assignedTo','name').sort({dueDate:1,createdAt:-1}));
 }));
 
 r.post('/',adminOnly,asyncHandler(async(req,res)=>{

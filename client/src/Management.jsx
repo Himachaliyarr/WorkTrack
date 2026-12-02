@@ -1,5 +1,5 @@
-import React,{useState} from 'react';
-import {Activity,CalendarDays,CheckCircle2,Clock3,Download,Edit2,FolderKanban,Plus,Users,Trash2,X} from 'lucide-react';
+import React,{useEffect,useState} from 'react';
+import {Activity,Archive,CalendarDays,CheckCircle2,CheckSquare,Clock3,Download,Edit2,FolderKanban,Plus,RotateCcw,Users,Trash2,X,Save,ClipboardCheck,ChevronDown} from 'lucide-react';
 import api from './api';
 
 const cardClass='bg-white rounded-2xl border border-slate-200';
@@ -46,36 +46,52 @@ export function AuthPage({onLogin}){
   </div>;
 }
 
-export function Dashboard({data,clients,projects,tasks,search,isAdmin,onAddClient,onOpenSection}){
-  const completed=tasks.filter(task=>task.status==='completed').length;
-  const inProgress=tasks.filter(task=>task.status==='in-progress').length;
-  const pending=tasks.filter(task=>task.status==='pending').length;
+export function Dashboard({data,clients,projects,tasks,search,isAdmin,user,onAddClient,onOpenSection,onQuickStatus}){
+  const visibleTasks=isAdmin?tasks:tasks.filter(task=>String(idOf(task.assignedTo))===String(user?.id));
+  const visibleClients=isAdmin?clients.filter(client=>client.active!==false):[];
+  const completed=visibleTasks.filter(task=>task.status==='completed').length;
+  const inProgress=visibleTasks.filter(task=>task.status==='in-progress').length;
+  const pending=visibleTasks.filter(task=>task.status==='pending').length;
   const activeProjects=projects.filter(project=>project.status==='active').length;
-  const overallProgress=tasks.length?Math.round(tasks.reduce((sum,task)=>sum+(task.progress||0),0)/tasks.length):0;
-  const completedAngle=tasks.length?completed/tasks.length*100:0;
-  const inProgressAngle=tasks.length?(completed+inProgress)/tasks.length*100:0;
-  const ringStyle={background:tasks.length?`conic-gradient(#10b981 0 ${completedAngle}%, #6366f1 ${completedAngle}% ${inProgressAngle}%, #f59e0b ${inProgressAngle}% 100%)`:'#e2e8f0'};
+  const overallProgress=visibleTasks.length?Math.round(visibleTasks.reduce((sum,task)=>sum+(task.progress||0),0)/visibleTasks.length):0;
+  const completedAngle=visibleTasks.length?completed/visibleTasks.length*100:0;
+  const inProgressAngle=visibleTasks.length?(completed+inProgress)/visibleTasks.length*100:0;
+  const ringStyle={background:visibleTasks.length?`conic-gradient(#10b981 0 ${completedAngle}%, #6366f1 ${completedAngle}% ${inProgressAngle}%, #f59e0b ${inProgressAngle}% 100%)`:'#e2e8f0'};
+  const today=new Date();
+  today.setHours(0,0,0,0);
+  const tomorrow=new Date(today);
+  tomorrow.setDate(tomorrow.getDate()+1);
+  const dueToday=visibleTasks.filter(task=>task.status!=='completed'&&task.dueDate&&new Date(task.dueDate)>=today&&new Date(task.dueDate)<tomorrow).length;
+  const overdue=visibleTasks.filter(task=>task.status!=='completed'&&task.dueDate&&new Date(task.dueDate)<today).length;
   const query=search.trim().toLowerCase();
-  const summaries=clients.map(client=>{
+  const summaries=visibleClients.map(client=>{
     const clientProjects=projects.filter(project=>String(idOf(project.client))===String(client._id));
     const projectIds=clientProjects.map(project=>String(project._id));
     const clientTasks=tasks.filter(task=>projectIds.includes(String(idOf(task.project))));
     const progress=clientTasks.length?Math.round(clientTasks.reduce((sum,task)=>sum+(task.progress||0),0)/clientTasks.length):0;
     return {client,clientProjects,clientTasks,progress};
   }).filter(item=>!query||JSON.stringify(item).toLowerCase().includes(query)).slice(0,6);
-  const taskList=(data?.taskList||[]).filter(task=>!query||JSON.stringify(task).toLowerCase().includes(query));
+  const taskList=(isAdmin?data?.taskList||[]:visibleTasks.filter(task=>task.status!=='completed')).filter(task=>!query||JSON.stringify(task).toLowerCase().includes(query));
   const updates=(data?.updates||[]).filter(update=>!query||JSON.stringify(update).toLowerCase().includes(query));
+  const stats=isAdmin?[
+    {title:'Total clients',value:visibleClients.length,icon:Users,detail:'Active client accounts',tone:'blue'},
+    {title:'Active projects',value:activeProjects,icon:FolderKanban,detail:`${projects.length} projects total`,tone:'green'},
+    {title:'Completed work',value:completed,icon:CheckCircle2,detail:`${visibleTasks.length} tasks total`,tone:'mint'},
+    {title:'Pending tasks',value:pending,icon:Clock3,detail:`${inProgress} currently in progress`,tone:'amber'}
+  ]:[
+    {title:'My tasks',value:visibleTasks.length,icon:CheckSquare,detail:'Assigned to you',tone:'blue'},
+    {title:'In progress',value:inProgress,icon:FolderKanban,detail:`${pending} still pending`,tone:'green'},
+    {title:'Due today',value:dueToday,icon:CalendarDays,detail:'Finish or update these tasks',tone:'amber'},
+    {title:'Overdue',value:overdue,icon:Clock3,detail:'Past their due date',tone:'mint'}
+  ];
   return <>
     <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4 mb-5">
-      <DashboardStat title="Total clients" value={clients.length} icon={Users} detail="Client accounts" tone="blue"/>
-      <DashboardStat title="Active projects" value={activeProjects} icon={FolderKanban} detail={`${projects.length} projects total`} tone="green"/>
-      <DashboardStat title="Completed work" value={completed} icon={CheckCircle2} detail={`${tasks.length} tasks total`} tone="mint"/>
-      <DashboardStat title="Pending tasks" value={pending} icon={Clock3} detail={`${inProgress} currently in progress`} tone="amber"/>
+      {stats.map(stat=><DashboardStat key={stat.title} {...stat}/>)}
     </div>
     <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.65fr)_minmax(280px,0.9fr)] gap-5">
       <div className="space-y-5">
         <section className={`${cardClass} p-5`}>
-          <div className="flex flex-wrap justify-between items-center gap-3 mb-5"><div><h2 className="font-bold text-lg flex items-center gap-2"><Activity size={18} className="text-indigo-600"/>Work progress overview</h2><p className="text-sm text-slate-500 mt-1">Current task completion at a glance.</p></div><span className="text-sm text-slate-500">{tasks.length} tasks</span></div>
+          <div className="flex flex-wrap justify-between items-center gap-3 mb-5"><div><h2 className="font-bold text-lg flex items-center gap-2"><Activity size={18} className="text-indigo-600"/>{isAdmin?'Work progress overview':'My work progress'}</h2><p className="text-sm text-slate-500 mt-1">Current task completion at a glance.</p></div><span className="text-sm text-slate-500">{visibleTasks.length} tasks</span></div>
           <div className="grid grid-cols-1 md:grid-cols-[150px_minmax(110px,0.7fr)_minmax(0,1.3fr)] items-center gap-5">
             <div className="mx-auto grid h-36 w-36 place-items-center rounded-full" style={ringStyle}><div className="grid h-24 w-24 place-content-center rounded-full bg-white text-center"><span className="text-2xl font-bold text-slate-900">{overallProgress}%</span><span className="text-[11px] text-slate-500">Overall progress</span></div></div>
             <div className="space-y-4">
@@ -84,14 +100,17 @@ export function Dashboard({data,clients,projects,tasks,search,isAdmin,onAddClien
             <WeeklyActivityChart weeks={data?.weeklyActivity||[]}/>
           </div>
         </section>
-        <section className={`${cardClass} p-5`}>
+        {isAdmin?<section className={`${cardClass} p-5`}>
           <div className="flex flex-wrap justify-between items-center gap-3 mb-4"><div><h2 className="font-bold text-lg flex items-center gap-2"><Users size={18} className="text-indigo-600"/>Clients overview</h2><p className="text-sm text-slate-500 mt-1">Progress by client and project.</p></div><div className="flex items-center gap-3">{isAdmin&&<button onClick={onAddClient} className={`${buttonClass} bg-indigo-600 text-white`}><Plus size={16}/>Add client</button>}<button onClick={()=>onOpenSection('Clients')} className="text-sm font-medium text-indigo-600">View all →</button></div></div>
           {summaries.length?<div className="overflow-x-auto"><table className="w-full text-sm"><thead className="bg-slate-50 text-slate-500"><tr>{['Client','Projects','Progress','Status'].map(title=><th key={title} className="px-3 py-3 text-left font-medium">{title}</th>)}</tr></thead><tbody>{summaries.map(({client,clientProjects,clientTasks,progress})=><tr key={client._id} className="border-t"><td className="px-3 py-3 font-semibold">{client.companyName}</td><td className="px-3 py-3">{clientProjects.length}</td><td className="px-3 py-3 min-w-32"><Progress value={progress}/><span className="sr-only">{clientTasks.length} tasks</span></td><td className="px-3 py-3"><Status value={client.active===false?'Inactive':'Active'}/></td></tr>)}</tbody></table></div>:<EmptyState message={query?'No clients match your search.':'No clients yet. Add a client to get started.'}/>}
-        </section>
+        </section>:<section className={`${cardClass} p-5`}>
+          <div className="flex items-center justify-between mb-4"><div><h2 className="font-bold text-lg">My tasks</h2><p className="text-sm text-slate-500 mt-1">Your assigned work and current status.</p></div><button onClick={()=>onOpenSection('Monthly Workflow')} className="text-sm font-medium text-indigo-600">Monthly workflow →</button></div>
+          {visibleTasks.length?<div className="space-y-3">{visibleTasks.slice(0,6).map(task=><div key={task._id} className="flex flex-wrap items-center justify-between gap-3 border-b last:border-0 pb-3 last:pb-0"><div className="min-w-0"><p className="font-medium text-sm">{task.title}</p><p className="text-xs text-slate-500 mt-1">{labelOf(task.project)} · {task.dueDate?new Date(task.dueDate).toLocaleDateString():'No due date'}</p></div><select aria-label={`Update status for ${task.title}`} value={task.status} onChange={event=>onQuickStatus(task,event.target.value)} className="border rounded-lg px-2 py-1.5 text-xs"><option value="pending">Pending</option><option value="in-progress">In progress</option><option value="completed">Completed</option></select></div>)}</div>:<EmptyState message="No tasks are assigned to you yet."/>}
+        </section>}
       </div>
       <div className="space-y-5">
         <section className={`${cardClass} p-5`}><div className="flex items-center justify-between mb-4"><h2 className="font-bold text-lg flex items-center gap-2"><Activity size={18} className="text-indigo-600"/>Recent activity</h2></div>{updates.length?<div className="space-y-4">{updates.slice(0,6).map(update=><div key={update._id} className="flex gap-3 border-b last:border-0 pb-3 last:pb-0"><span className="mt-0.5 grid h-8 w-8 shrink-0 place-items-center rounded-full bg-indigo-50 text-xs font-semibold text-indigo-700">{(update.employee?.name||'T').slice(0,2).toUpperCase()}</span><div className="min-w-0"><p className="text-sm font-medium">{update.employee?.name||'Team member'}{update.status?` · ${update.status}`:''}</p><p className="text-sm text-slate-600 mt-1">{update.message||update.task?.title||'Task updated'}</p><p className="text-xs text-slate-400 mt-1">{new Date(update.createdAt).toLocaleString()}</p></div></div>)}</div>:<EmptyState message={query?'No activity matches your search.':'Task updates will appear here.'}/>}</section>
-        <section className={`${cardClass} p-5`}><div className="flex items-center justify-between gap-3 mb-4"><h2 className="font-bold text-lg flex items-center gap-2"><CalendarDays size={18} className="text-indigo-600"/>Upcoming deadlines</h2><button onClick={()=>onOpenSection('Tasks')} className="text-sm font-medium text-indigo-600">View all →</button></div>{taskList.length?<div className="space-y-3">{taskList.slice(0,5).map(task=><div key={task._id} className="flex gap-3 border-b last:border-0 pb-3 last:pb-0"><span className={`mt-1 h-9 w-1 shrink-0 rounded-full ${task.status==='in-progress'?'bg-indigo-500':'bg-amber-500'}`}/><div className="min-w-0 flex-1"><p className="font-medium text-sm">{task.project?.client?.companyName||labelOf(task.project)} · {task.project?.title||'Project'}</p><p className="text-xs text-slate-600 mt-1">{task.title}</p><p className="text-xs text-slate-500 mt-1">{task.dueDate?new Date(task.dueDate).toLocaleDateString():'No due date'} · <span className="capitalize">{task.status}</span></p></div></div>)}</div>:<EmptyState message={query?'No tasks match your search.':'No upcoming tasks.'}/>}</section>
+        <section className={`${cardClass} p-5`}><div className="flex items-center justify-between gap-3 mb-4"><h2 className="font-bold text-lg flex items-center gap-2"><CalendarDays size={18} className="text-indigo-600"/>Upcoming deadlines</h2><button onClick={()=>onOpenSection('Monthly Workflow')} className="text-sm font-medium text-indigo-600">Monthly workflow →</button></div>{taskList.length?<div className="space-y-3">{taskList.slice(0,5).map(task=><div key={task._id} className="flex gap-3 border-b last:border-0 pb-3 last:pb-0"><span className={`mt-1 h-9 w-1 shrink-0 rounded-full ${task.status==='in-progress'?'bg-indigo-500':'bg-amber-500'}`}/><div className="min-w-0 flex-1"><p className="font-medium text-sm">{task.project?.client?.companyName||labelOf(task.project)} · {task.project?.title||'Project'}</p><p className="text-xs text-slate-600 mt-1">{task.title}</p><p className="text-xs text-slate-500 mt-1">{task.dueDate?new Date(task.dueDate).toLocaleDateString():'No due date'} · <span className="capitalize">{task.status}</span></p></div></div>)}</div>:<EmptyState message={query?'No tasks match your search.':'No upcoming tasks.'}/>}</section>
       </div>
     </div>
   </>;
@@ -149,11 +168,11 @@ function Stat({title,value,icon,caption}){
 }
 
 function Progress({value}){return <div><div className="text-xs mb-1">{value}%</div><div className="h-2 rounded-full bg-slate-100 overflow-hidden"><div className="h-full rounded-full bg-indigo-500" style={{width:`${Math.max(0,Math.min(100,value))}%`}}/></div></div>}
-function Status({value}){const complete=value==='completed'||value==='Active';const color=complete?'bg-emerald-100 text-emerald-700':value==='Inactive'?'bg-slate-100 text-slate-600':'bg-amber-100 text-amber-800';return <span className={`inline-flex rounded-full px-2.5 py-1 text-xs font-medium ${color}`}>{value||'pending'}</span>}
+function Status({value}){const complete=value==='completed'||value==='Active'||value==='Reviewed';const color=complete?'bg-emerald-100 text-emerald-700':value==='Inactive'?'bg-slate-100 text-slate-600':'bg-amber-100 text-amber-800';return <span className={`inline-flex rounded-full px-2.5 py-1 text-xs font-medium ${color}`}>{value||'pending'}</span>}
 function EmptyState({message}){return <p className="py-6 text-center text-sm text-slate-500">{message}</p>}
 
 const columns={
-  clients:['Client','Contact','Email','Phone','Status'],
+  clients:['Client','Contact','Account manager','Email','Phone','Status'],
   employees:['Employee','Email','Status'],
   plans:['Plan','Price','Features','Description'],
   projects:['Project','Client','Plan','Status','Deadline'],
@@ -161,29 +180,93 @@ const columns={
 };
 const headings={clients:'Clients',employees:'Employees',plans:'Plans',projects:'Projects',tasks:'Tasks'};
 
-export function ManagementPage({type,records,clients,employees,plans,projects,search,isAdmin,user,onCreate,onEdit,onDelete,onToggleEmployee,onViewUpdates}){
+export function ManagementPage({type,records,clients,employees,plans,projects,search,isAdmin,user,onCreate,onEdit,onDelete,onToggleEmployee,onArchiveClient,onQuickStatus,onViewUpdates}){
+  const [taskView,setTaskView]=useState('table');
+  const [statusFilter,setStatusFilter]=useState('all');
+  const [assigneeFilter,setAssigneeFilter]=useState('all');
+  const [deadlineFilter,setDeadlineFilter]=useState('all');
+  const [clientFilter,setClientFilter]=useState('active');
   const query=search.trim().toLowerCase();
-  const filtered=records.filter(record=>!query||JSON.stringify(record).toLowerCase().includes(query));
+  let filtered=records.filter(record=>!query||JSON.stringify(record).toLowerCase().includes(query));
+  if(type==='clients'&&clientFilter!=='all')filtered=filtered.filter(record=>clientFilter==='archived'?record.active===false:record.active!==false);
+  if(type==='tasks'){
+    if(statusFilter!=='all')filtered=filtered.filter(record=>record.status===statusFilter);
+    if(assigneeFilter==='unassigned')filtered=filtered.filter(record=>!idOf(record.assignedTo));
+    else if(assigneeFilter!=='all')filtered=filtered.filter(record=>String(idOf(record.assignedTo))===assigneeFilter);
+    if(deadlineFilter!=='all'){
+      const today=new Date();
+      today.setHours(0,0,0,0);
+      const tomorrow=new Date(today);
+      tomorrow.setDate(tomorrow.getDate()+1);
+      const nextWeek=new Date(today);
+      nextWeek.setDate(nextWeek.getDate()+7);
+      filtered=filtered.filter(record=>{
+        if(!record.dueDate)return deadlineFilter==='no-date';
+        const dueDate=new Date(record.dueDate);
+        dueDate.setHours(0,0,0,0);
+        if(deadlineFilter==='overdue')return record.status!=='completed'&&dueDate<today;
+        if(deadlineFilter==='today')return dueDate>=today&&dueDate<tomorrow;
+        if(deadlineFilter==='next-7-days')return dueDate>=today&&dueDate<nextWeek;
+        return true;
+      });
+    }
+  }
   const canCreate=isAdmin;
   const rowCells=record=>{
-    if(type==='clients')return [record.companyName,record.contactPerson||'—',record.email||'—',record.phone||'—',<Status key="status" value={record.active===false?'Inactive':'Active'}/>];
+    if(type==='clients')return [record.companyName,record.contactPerson||'—',labelOf(record.accountManager),record.email||'—',record.phone||'—',<Status key="status" value={record.active===false?'Inactive':'Active'}/>];
     if(type==='employees')return [record.name,record.email,<Status key="status" value={record.active?'Active':'Inactive'}/>];
     if(type==='plans')return [record.name,money(record.price),(record.features||[]).join(', ')||'—',record.description||'—'];
     if(type==='projects')return [record.title,labelOf(record.client),labelOf(record.plan),<Status key="status" value={record.status}/>,record.deadline?new Date(record.deadline).toLocaleDateString():'—'];
     return [record.title,labelOf(record.project),labelOf(record.assignedTo),<Status key="status" value={record.status}/>,<Progress key="progress" value={record.progress||0}/>,record.dueDate?new Date(record.dueDate).toLocaleDateString():'—'];
   };
   return <section className={`${cardClass} p-5`}>
-    <div className="flex flex-wrap justify-between items-center gap-3 mb-5"><div><h2 className="font-bold text-lg">{headings[type]}</h2><p className="text-sm text-slate-500">{filtered.length} {filtered.length===1?'record':'records'}</p></div>{canCreate&&<button onClick={onCreate} className={`${buttonClass} bg-indigo-600 text-white`}><Plus size={16}/>{type==='employees'?'Add employee':`Add ${type.slice(0,-1)}`}</button>}</div>
-    {filtered.length?<div className="overflow-x-auto"><table className="w-full text-sm"><thead className="bg-slate-50 text-slate-500"><tr>{columns[type].map(column=><th key={column} className="px-3 py-3 text-left font-medium whitespace-nowrap">{column}</th>)}<th className="px-3 py-3 text-right font-medium">Actions</th></tr></thead><tbody>{filtered.map(record=>{
+    <div className="flex flex-wrap justify-between items-center gap-3 mb-5">
+      <div><h2 className="font-bold text-lg">{headings[type]}</h2><p className="text-sm text-slate-500">{filtered.length} {filtered.length===1?'record':'records'}</p></div>
+      <div className="flex flex-wrap items-center gap-2">
+        {type==='clients'&&isAdmin&&<select aria-label="Client archive filter" value={clientFilter} onChange={event=>setClientFilter(event.target.value)} className="border rounded-xl px-3 py-2 text-sm"><option value="active">Active clients</option><option value="archived">Archived clients</option><option value="all">All clients</option></select>}
+        {canCreate&&<button onClick={onCreate} className={`${buttonClass} bg-indigo-600 text-white`}><Plus size={16}/>{type==='employees'?'Add employee':`Add ${type.slice(0,-1)}`}</button>}
+      </div>
+    </div>
+    {type==='tasks'&&<div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+      <div className="flex flex-wrap gap-2">
+        <select aria-label="Filter by status" value={statusFilter} onChange={event=>setStatusFilter(event.target.value)} className="border rounded-lg px-3 py-2 text-sm"><option value="all">All statuses</option><option value="pending">Pending</option><option value="in-progress">In progress</option><option value="completed">Completed</option></select>
+        <select aria-label="Filter by assignee" value={assigneeFilter} onChange={event=>setAssigneeFilter(event.target.value)} className="border rounded-lg px-3 py-2 text-sm"><option value="all">All assignees</option><option value="unassigned">Unassigned</option>{employees.map(employee=><option key={employee._id} value={employee._id}>{employee.name}</option>)}</select>
+        <select aria-label="Filter by due date" value={deadlineFilter} onChange={event=>setDeadlineFilter(event.target.value)} className="border rounded-lg px-3 py-2 text-sm"><option value="all">Any due date</option><option value="overdue">Overdue</option><option value="today">Due today</option><option value="next-7-days">Next 7 days</option><option value="no-date">No due date</option></select>
+      </div>
+      <div className="inline-flex rounded-lg border p-1 text-sm"><button onClick={()=>setTaskView('table')} className={`rounded-md px-3 py-1.5 ${taskView==='table'?'bg-indigo-600 text-white':'text-slate-600'}`}>Table</button><button onClick={()=>setTaskView('board')} className={`rounded-md px-3 py-1.5 ${taskView==='board'?'bg-indigo-600 text-white':'text-slate-600'}`}>Board</button></div>
+    </div>}
+    {type==='tasks'&&taskView==='board'?<div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+      {[
+        ['pending','Pending','bg-amber-100 text-amber-800'],
+        ['in-progress','In progress','bg-indigo-100 text-indigo-700'],
+        ['completed','Completed','bg-emerald-100 text-emerald-700']
+      ].map(([status,label,badge])=>{
+        const column=filtered.filter(record=>record.status===status);
+        return <section key={status} className="rounded-xl bg-slate-50 p-3">
+          <div className="mb-3 flex items-center justify-between"><h3 className="font-semibold text-sm">{label}</h3><span className={`rounded-full px-2 py-0.5 text-xs ${badge}`}>{column.length}</span></div>
+          <div className="space-y-3">{column.map(record=>{
+            const owned=String(idOf(record.assignedTo))===String(user?.id);
+            const editable=isAdmin||owned;
+            return <article key={record._id} className="rounded-xl border border-slate-200 bg-white p-3 shadow-sm">
+              <h4 className="font-medium text-sm">{record.title}</h4>
+              <p className="mt-1 text-xs text-slate-500">{labelOf(record.project)} · {labelOf(record.assignedTo)}</p>
+              <div className="mt-3 flex items-center justify-between gap-2"><span className="text-xs text-slate-500">{record.dueDate?new Date(record.dueDate).toLocaleDateString():'No due date'}</span>{editable&&<select aria-label={`Update status for ${record.title}`} value={record.status} onChange={event=>onQuickStatus(record,event.target.value)} className="max-w-32 rounded-lg border px-2 py-1 text-xs"><option value="pending">Pending</option><option value="in-progress">In progress</option><option value="completed">Completed</option></select>}</div>
+              <div className="mt-3 flex justify-end gap-2">{(isAdmin||owned)&&<button onClick={()=>onViewUpdates(record)} className="rounded-lg border px-2.5 py-1 text-xs">Activity</button>}{editable&&<button aria-label={`Edit ${record.title}`} onClick={()=>onEdit(record)} className="rounded-lg border p-1.5 text-slate-600"><Edit2 size={14}/></button>}</div>
+            </article>;
+          })}{!column.length&&<p className="rounded-lg border border-dashed bg-white px-3 py-5 text-center text-xs text-slate-400">No {label.toLowerCase()} tasks</p>}</div>
+        </section>;
+      })}
+    </div>:filtered.length?<div className="overflow-x-auto"><table className="w-full text-sm"><thead className="bg-slate-50 text-slate-500"><tr>{columns[type].map(column=><th key={column} className="px-3 py-3 text-left font-medium whitespace-nowrap">{column}</th>)}<th className="px-3 py-3 text-right font-medium">Actions</th></tr></thead><tbody>{filtered.map(record=>{
       const owned=type==='tasks'&&String(idOf(record.assignedTo))===String(user?.id);
       const editable=isAdmin||(type==='tasks'&&owned);
       return <tr key={record._id} className="border-t align-middle">{rowCells(record).map((cell,index)=><td key={index} className="px-3 py-3">{cell}</td>)}<td className="px-3 py-3"><div className="flex justify-end gap-2">
         {type==='tasks'&&(isAdmin||owned)&&<button aria-label={`View ${record.title} activity`} onClick={()=>onViewUpdates(record)} className="border rounded-lg px-2.5 py-1.5 text-xs">Activity</button>}
         {editable&&<button aria-label={`Edit ${record.title||record.companyName||record.name}`} onClick={()=>onEdit(record)} className="border rounded-lg p-2 text-slate-600 hover:text-indigo-600"><Edit2 size={15}/></button>}
         {type==='employees'&&isAdmin&&<button onClick={()=>onToggleEmployee(record)} className="border rounded-lg px-2.5 py-1.5 text-xs">{record.active?'Deactivate':'Activate'}</button>}
-        {isAdmin&&type!=='employees'&&<button aria-label={`Delete ${record.title||record.companyName||record.name}`} onClick={()=>onDelete(record)} className="border rounded-lg p-2 text-red-600 hover:bg-red-50"><Trash2 size={15}/></button>}
+        {type==='clients'&&isAdmin&&<button aria-label={`${record.active===false?'Restore':'Archive'} ${record.companyName}`} onClick={()=>onArchiveClient(record)} className="inline-flex items-center gap-1 border rounded-lg px-2.5 py-1.5 text-xs text-slate-600">{record.active===false?<RotateCcw size={14}/>:<Archive size={14}/>}{record.active===false?'Restore':'Archive'}</button>}
+        {isAdmin&&type!=='employees'&&type!=='clients'&&<button aria-label={`Delete ${record.title||record.companyName||record.name}`} onClick={()=>onDelete(record)} className="border rounded-lg p-2 text-red-600 hover:bg-red-50"><Trash2 size={15}/></button>}
       </div></td></tr>;
-    })}</tbody></table></div>:<EmptyState message={query?`No ${headings[type].toLowerCase()} match your search.`:`No ${headings[type].toLowerCase()} yet.`}/>}
+    })}</tbody></table></div>:<EmptyState message={query?`No ${headings[type].toLowerCase()} match your search.`:type==='clients'&&clientFilter==='archived'?'No archived clients.':`No ${headings[type].toLowerCase()} yet.`}/>}
   </section>;
 }
 
@@ -193,6 +276,10 @@ const fieldSets={
     {key:'contactPerson',label:'Contact person'},
     {key:'email',label:'Email',type:'email'},
     {key:'phone',label:'Phone'},
+    {key:'accountManager',label:'Account manager',type:'select',optionKey:'employees'},
+    {key:'youtubeInScope',label:'YouTube included in package',type:'checkbox'},
+    {key:'gbpInScope',label:'Google Business Profile included',type:'checkbox'},
+    {key:'metaAdsInScope',label:'Meta Ads included',type:'checkbox'},
     {key:'notes',label:'Notes',type:'textarea'},
     {key:'active',label:'Active',type:'checkbox'}
   ],
@@ -239,6 +326,9 @@ function initialValues(type,record){
   if(type==='employees')return {name:'',email:'',password:''};
   const fields=fieldSets[type];
   return Object.fromEntries(fields.map(field=>{
+    if(field.key==='youtubeInScope')return [field.key,record?.scope?.youtube??true];
+    if(field.key==='gbpInScope')return [field.key,record?.scope?.googleBusinessProfile??true];
+    if(field.key==='metaAdsInScope')return [field.key,record?.scope?.metaAds??true];
     const value=record?.[field.key];
     if(field.type==='checkbox')return [field.key,value??true];
     if(field.type==='date')return [field.key,toInputDate(value)];
@@ -260,18 +350,25 @@ export function RecordForm({type,record,isAdmin,onClose,onSave,clients,plans,pro
     setBusy(true);
     const payload={...values};
     if(type==='plans')payload.features=String(values.features||'').split(',').map(item=>item.trim()).filter(Boolean);
+    if(type==='clients'){
+      payload.scope={youtube:values.youtubeInScope,googleBusinessProfile:values.gbpInScope,metaAds:values.metaAdsInScope};
+      delete payload.youtubeInScope;
+      delete payload.gbpInScope;
+      delete payload.metaAdsInScope;
+      if(!payload.accountManager)payload.accountManager=null;
+    }
     ['price','progress'].forEach(key=>{if(payload[key]!==undefined&&payload[key]!=='')payload[key]=Number(payload[key])});
     ['startDate','deadline','dueDate'].forEach(key=>{if(payload[key]==='')payload[key]=null});
     try{await onSave(payload)}finally{setBusy(false)}
   }
-  const options={clients,plans,projects,employees:employees.filter(employee=>employee.active)};
+  const options={clients:clients.filter(client=>client.active!==false||String(client._id)===String(idOf(record?.client))),plans,projects,employees:employees.filter(employee=>employee.active||String(employee._id)===String(idOf(record?.accountManager)))};
   return <div className="fixed inset-0 bg-slate-950/50 z-50 grid place-items-center p-4 overflow-y-auto"><form onSubmit={submit} className="bg-white w-full max-w-xl rounded-2xl p-6 shadow-xl my-auto">
     <div className="flex justify-between items-center mb-5"><h2 className="text-xl font-bold">{record?(isTaskUpdate?'Update assigned task':`Edit ${type.slice(0,-1)}`):`Add ${type==='employees'?'employee':type.slice(0,-1)}`}</h2><button type="button" aria-label="Close" onClick={onClose}><X/></button></div>
     <div className="grid sm:grid-cols-2 gap-3">{fields.map(field=><label key={field.key} className={`block ${field.type==='textarea'?'sm:col-span-2':''}`}>
       {field.type!=='checkbox'&&<span className="text-sm font-medium">{field.label}</span>}
       {field.type==='select'?<select required={field.required} value={values[field.key]||''} onChange={event=>setValues({...values,[field.key]:event.target.value})} className={inputClass}>
         {field.optionKey&&field.key!=='plan'&&field.key!=='assignedTo'&&<option value="">Select…</option>}
-        {(field.key==='plan'||field.key==='assignedTo')&&<option value="">None</option>}
+        {(field.key==='plan'||field.key==='assignedTo'||field.key==='accountManager')&&<option value="">None</option>}
         {(field.optionKey?options[field.optionKey]||[]:field.options||[]).map(option=>{
           const value=field.optionKey?option._id:option;
           const label=field.optionKey?field.optionKey==='clients'?option.companyName:field.optionKey==='projects'?option.title:option.name:option;
@@ -283,37 +380,264 @@ export function RecordForm({type,record,isAdmin,onClose,onSave,clients,plans,pro
   </form></div>;
 }
 
-export function ReportsPage({dashboard,projects,tasks}){
+function currentReportingMonth(){
+  const now=new Date();
+  return `${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}`;
+}
+
+function WorkflowDisclosure({title,summary,defaultOpen=false,children}){
+  const [open,setOpen]=useState(defaultOpen);
+  return <div>
+    <button type="button" aria-expanded={open} onClick={()=>setOpen(!open)} className="flex w-full items-center justify-between gap-3 text-left font-semibold">
+      <span>{title}</span><span className="flex shrink-0 items-center gap-2 text-xs font-normal text-slate-500">{summary}<ChevronDown size={16} className={`transition-transform ${open?'rotate-180':''}`}/></span>
+    </button>
+    {open&&<div className="pt-3">{children}</div>}
+  </div>;
+}
+
+export function MonthlyWorkflowPage({records,clients,isAdmin,user,search,targetWorkflow,onCreate,onSave}){
+  const [clientId,setClientId]=useState('');
+  const [month,setMonth]=useState(currentReportingMonth);
+  const [draft,setDraft]=useState(null);
+  const [busy,setBusy]=useState(false);
+  const query=search.trim().toLowerCase();
+  const availableClients=clients.filter(client=>client.active!==false&&(isAdmin||String(idOf(client.accountManager))===String(user?.id)));
+  const visibleClients=availableClients.filter(client=>!query||`${client.companyName} ${client.contactPerson||''}`.toLowerCase().includes(query));
+  const selectedClient=availableClients.find(client=>String(client._id)===clientId);
+  const workflow=records.find(item=>String(idOf(item.client))===clientId&&item.reportingMonth===month);
+
+  useEffect(()=>{
+    if(!clientId&&availableClients.length)setClientId(availableClients[0]._id);
+  },[availableClients,clientId]);
+
+  useEffect(()=>{
+    if(targetWorkflow){
+      setClientId(String(idOf(targetWorkflow.client)||''));
+      setMonth(targetWorkflow.reportingMonth);
+    }
+  },[targetWorkflow]);
+
+  useEffect(()=>{
+    setDraft(workflow?JSON.parse(JSON.stringify(workflow)):null);
+  },[clientId,month,workflow?._id,workflow?.updatedAt]);
+
+  const groupedItems=(draft?.items||[]).reduce((groups,item)=>{
+    (groups[item.section]??=[]).push(item);
+    return groups;
+  },{});
+  const completedItems=(draft?.items||[]).filter(item=>item.status==='completed').length;
+  const pendingItems=(draft?.items||[]).filter(item=>item.status==='pending').length;
+  const naItems=(draft?.items||[]).filter(item=>item.status==='na').length;
+  const applicableItems=(draft?.items||[]).length-naItems;
+  const completion=applicableItems?Math.round(completedItems/applicableItems*100):0;
+  const scope=draft?.scope||{};
+  const adsInScope=scope.metaAds!==false;
+  const reviewComplete=Boolean(draft?.finalReview?.reviewedAt);
+  const hasChanges=Boolean(workflow&&draft&&JSON.stringify(draft)!==JSON.stringify(workflow));
+  const scopeExcludedKeys=new Set([
+    ...(scope.youtube===false?['youtubeProfile']:[]),
+    ...(scope.googleBusinessProfile===false?['gbpInformation','gbpPhotos','gbpReviews']:[]),
+    ...(scope.metaAds===false?['adsSetup','adsOptimization','adsReview','adsVerified']:[])
+  ]);
+
+  function updateField(group,key,value){
+    setDraft(previous=>({...previous,[group]:{...previous[group],[key]:value}}));
+  }
+
+  function updateItem(key,status){
+    setDraft(previous=>({...previous,items:previous.items.map(item=>item.key===key?{...item,status}:item)}));
+  }
+
+  async function save(patch){
+    if(!workflow)return;
+    setBusy(true);
+    try{
+      await onSave(workflow,patch||draft);
+    }catch{
+      return;
+    }finally{
+      setBusy(false);
+    }
+  }
+
+  async function create(){
+    if(!clientId||!month)return;
+    setBusy(true);
+    try{await onCreate(clientId,month)}
+    finally{setBusy(false)}
+  }
+
+  return <div className="space-y-5">
+    <section className={`${cardClass} p-5`}>
+      <div className="flex flex-wrap items-end gap-3">
+        <label className="min-w-[220px] flex-1"><span className="text-sm font-medium">Client</span><select value={clientId} onChange={event=>setClientId(event.target.value)} className={inputClass}><option value="">Select client</option>{visibleClients.map(client=><option key={client._id} value={client._id}>{client.companyName}</option>)}</select></label>
+        <label><span className="text-sm font-medium">Reporting month</span><input type="month" value={month} onChange={event=>setMonth(event.target.value)} className={inputClass}/></label>
+        {isAdmin&&!workflow&&<button disabled={!clientId||busy} onClick={create} className={`${buttonClass} h-[43px] bg-indigo-600 text-white disabled:opacity-50`}><Plus size={16}/>Create monthly checklist</button>}
+      </div>
+      <p className="mt-3 text-xs text-slate-500">Choose a client and month, update the relevant sections, then save your changes.</p>
+      {selectedClient&&<div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-500">
+        <span>Account manager: <strong className="font-medium text-slate-700">{labelOf(selectedClient.accountManager)}</strong></span>
+        <span>Scope: YouTube {selectedClient.scope?.youtube===false?'Excluded':'Included'}, Google Business Profile {selectedClient.scope?.googleBusinessProfile===false?'Excluded':'Included'}, Meta Ads {selectedClient.scope?.metaAds===false?'Excluded':'Included'}</span>
+      </div>}
+    </section>
+
+    {!availableClients.length?<section className={`${cardClass} p-8 text-center`}><ClipboardCheck className="mx-auto text-slate-400" size={30}/><p className="mt-3 font-semibold">No assigned clients</p><p className="mt-1 text-sm text-slate-500">{isAdmin?'Add a client and assign an account manager to start a monthly checklist.':'Ask an admin to assign you as the account manager for a client.'}</p></section>
+    :!workflow?<section className={`${cardClass} p-8 text-center`}><ClipboardCheck className="mx-auto text-indigo-400" size={30}/><p className="mt-3 font-semibold">No checklist for this month</p><p className="mt-1 text-sm text-slate-500">{isAdmin?'Create a monthly checklist to track deliverables, results and client review.':'The admin has not created this month’s checklist yet.'}</p></section>
+    :draft&&<div className="space-y-5">
+      <section className={`${cardClass} p-5`}>
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div><h2 className="text-lg font-bold">{workflow.client?.companyName} · {new Date(`${month}-01T00:00:00`).toLocaleDateString(undefined,{month:'long',year:'numeric'})}</h2><p className="mt-1 text-sm text-slate-500">Mark work complete only after it has been checked and verified.</p></div>
+          <div className="flex flex-wrap items-center gap-4">
+            <div className="flex gap-4 text-center">
+              {[['Completed',completedItems,'text-emerald-700'],['Pending',pendingItems,'text-amber-700'],['N/A',naItems,'text-slate-500']].map(([label,count,color])=><div key={label}><p className={`text-xl font-bold ${color}`}>{count}</p><p className="text-xs text-slate-500">{label}</p></div>)}
+              <div><p className="text-xl font-bold text-indigo-700">{completion}%</p><p className="text-xs text-slate-500">Progress</p></div>
+            </div>
+            <div className="flex flex-col items-end gap-1">
+              <button type="button" disabled={busy||!hasChanges} onClick={()=>save()} className={`${buttonClass} bg-indigo-600 text-white disabled:cursor-not-allowed disabled:opacity-50`}><Save size={16}/>{busy?'Saving…':'Save changes'}</button>
+              <span className="text-[11px] text-slate-500">{hasChanges?'Unsaved changes':'All changes saved'}</span>
+            </div>
+          </div>
+        </div>
+        <div className="mt-4 h-2 overflow-hidden rounded-full bg-slate-100"><div className="h-full rounded-full bg-indigo-600 transition-all" style={{width:`${completion}%`}}/></div>
+      </section>
+
+      <div className="grid gap-5 xl:grid-cols-2">
+        {Object.entries(groupedItems).map(([section,items],index)=><section key={section} className={`${cardClass} p-5`}>
+          <WorkflowDisclosure title={section} summary={`${items.filter(item=>item.status==='completed').length}/${items.length} complete`} defaultOpen={index===0}>
+            <div className="divide-y">{items.map(item=><div key={item.key} className="flex items-center justify-between gap-3 py-3 first:pt-1 last:pb-1">
+              <span className="text-sm text-slate-700">{item.label}</span>
+              <select aria-label={`Status: ${item.label}`} disabled={scopeExcludedKeys.has(item.key)} value={item.status} onChange={event=>updateItem(item.key,event.target.value)} className={`shrink-0 rounded-lg border px-2.5 py-1.5 text-xs font-medium disabled:cursor-not-allowed ${item.status==='completed'?'border-emerald-200 bg-emerald-50 text-emerald-700':item.status==='na'?'border-slate-200 bg-slate-100 text-slate-600':'border-amber-200 bg-amber-50 text-amber-800'}`}>
+                <option value="pending">Pending</option><option value="completed">Completed</option><option value="na">N/A</option>
+              </select>
+            </div>)}</div>
+          </WorkflowDisclosure>
+        </section>)}
+      </div>
+
+      <div className="grid gap-5 xl:grid-cols-2">
+        <section className={`${cardClass} p-5`}>
+          <WorkflowDisclosure title="Monthly content deliverables" summary={`${draft.contentMetrics?.completed??0}/${draft.contentMetrics?.planned??0} complete`} defaultOpen>
+          <p className="mt-1 text-sm text-slate-500">Compare planned content with verified completions.</p>
+          <div className="mt-4 grid grid-cols-2 gap-3">
+            <label className="text-sm">Planned<input type="number" min="0" value={draft.contentMetrics?.planned??0} onChange={event=>updateField('contentMetrics','planned',event.target.value)} className={inputClass}/></label>
+            <label className="text-sm">Completed<input type="number" min="0" value={draft.contentMetrics?.completed??0} onChange={event=>updateField('contentMetrics','completed',event.target.value)} className={inputClass}/></label>
+          </div>
+          <label className="mt-3 block text-sm">Remarks<textarea rows={3} value={draft.contentMetrics?.remarks||''} onChange={event=>updateField('contentMetrics','remarks',event.target.value)} className={inputClass}/></label>
+          </WorkflowDisclosure>
+        </section>
+        <section className={`${cardClass} p-5 ${!adsInScope?'opacity-75':''}`}>
+          <WorkflowDisclosure title="Meta Ads results" summary={!adsInScope?'N/A — out of scope':`${money(draft.adsMetrics?.spend)} · ${draft.adsMetrics?.leads||0} leads`}>
+          <p className="mt-1 text-sm text-slate-500">{adsInScope?'Record monthly spend, lead volume and best creative.':'Meta Ads are excluded from this client’s package.'}</p>
+          <div className="mt-4 grid grid-cols-3 gap-3">
+            <label className="text-sm">Spend (₹)<input type="number" min="0" step="0.01" disabled={!adsInScope} value={draft.adsMetrics?.spend??0} onChange={event=>updateField('adsMetrics','spend',event.target.value)} className={inputClass}/></label>
+            <label className="text-sm">Leads<input type="number" min="0" step="1" disabled={!adsInScope} value={draft.adsMetrics?.leads??0} onChange={event=>updateField('adsMetrics','leads',event.target.value)} className={inputClass}/></label>
+            <div className="text-sm">CPL<div className={`${inputClass} bg-slate-50 text-slate-600`}>{Number(draft.adsMetrics?.leads)>0?new Intl.NumberFormat('en-IN',{style:'currency',currency:'INR',maximumFractionDigits:2}).format(Number(draft.adsMetrics?.spend||0)/Number(draft.adsMetrics.leads)):'—'}</div></div>
+          </div>
+          <label className="mt-3 block text-sm">Best creative<input disabled={!adsInScope} value={draft.adsMetrics?.bestCreative||''} onChange={event=>updateField('adsMetrics','bestCreative',event.target.value)} className={inputClass}/></label>
+          <label className="mt-3 block text-sm">Remarks<textarea rows={2} disabled={!adsInScope} value={draft.adsMetrics?.remarks||''} onChange={event=>updateField('adsMetrics','remarks',event.target.value)} className={inputClass}/></label>
+          </WorkflowDisclosure>
+        </section>
+      </div>
+
+      <section className={`${cardClass} p-5`}>
+        <WorkflowDisclosure title="Monthly performance report" summary={draft.performance?.achievements?'Notes added':'Add report notes'}>
+        <div className="mt-4 grid gap-3 md:grid-cols-3">
+          {[['achievements','Key achievements'],['issues','Issues / challenges'],['nextPriorities','Next month priorities']].map(([key,label])=><label key={key} className="text-sm">{label}<textarea rows={4} value={draft.performance?.[key]||''} onChange={event=>updateField('performance',key,event.target.value)} className={inputClass}/></label>)}
+        </div>
+        </WorkflowDisclosure>
+      </section>
+
+      <section className={`${cardClass} p-5`}>
+        <WorkflowDisclosure title="Final client review" summary={reviewComplete?'Reviewed':'Pending'}>
+            <div className="flex flex-wrap items-start justify-between gap-4">
+              <div><p className="text-sm text-slate-500">All checklist items must be completed or marked N/A before admin review.</p>
+                <p className="mt-2 text-xs text-slate-500">Prepared by {labelOf(draft.finalReview?.preparedBy)}{reviewComplete?` · Reviewed by ${labelOf(draft.finalReview?.reviewedBy)} on ${new Date(draft.finalReview.reviewedAt).toLocaleDateString()}`:''}</p>
+              </div>
+              {isAdmin&&<button type="button" disabled={busy||(!reviewComplete&&pendingItems>0)} onClick={()=>save({...draft,finalReview:{...draft.finalReview,reviewed:!reviewComplete}})} className={`${buttonClass} ${reviewComplete?'border border-slate-300 text-slate-700':'bg-emerald-600 text-white'} disabled:opacity-50`}><CheckCircle2 size={16}/>{reviewComplete?'Reopen review':'Mark reviewed'}</button>}
+            </div>
+            <label className="mt-4 block text-sm">Additional remarks<textarea rows={3} value={draft.finalReview?.additionalRemarks||''} onChange={event=>updateField('finalReview','additionalRemarks',event.target.value)} className={inputClass}/></label>
+        </WorkflowDisclosure>
+      </section>
+    </div>}
+  </div>;
+}
+
+export function ReportsPage({workflows}){
+  const summaries=workflows.map(workflow=>{
+    const items=workflow.items||[];
+    const completed=items.filter(item=>item.status==='completed').length;
+    const pending=items.filter(item=>item.status==='pending').length;
+    const na=items.filter(item=>item.status==='na').length;
+    const applicable=items.length-na;
+    return {
+      workflow,
+      completed,
+      pending,
+      na,
+      progress:applicable?Math.round(completed/applicable*100):0,
+      contentPlanned:workflow.contentMetrics?.planned||0,
+      contentCompleted:workflow.contentMetrics?.completed||0,
+      adsSpend:workflow.adsMetrics?.spend||0,
+      leads:workflow.adsMetrics?.leads||0,
+      cpl:workflow.adsMetrics?.costPerLead
+    };
+  });
   const exportCsv=()=>{
-    const rows=[['Task','Project','Client','Assignee','Status','Progress','Due date'],...tasks.map(task=>[
-      task.title,
-      labelOf(task.project),
-      task.project?.client?.companyName||'',
-      labelOf(task.assignedTo),
-      task.status,
-      task.progress??0,
-      task.dueDate?new Date(task.dueDate).toISOString().slice(0,10):''
-    ])];
+    const rows=[['Client','Reporting month','Account manager','Checklist complete (%)','Completed items','Pending items','N/A items','Content planned','Content completed','Meta Ads spend (INR)','Leads','Cost per lead (INR)','Key achievements','Issues','Next priorities','Final review','Reviewed on'],...summaries.map(summary=>{
+      const {workflow}=summary;
+      return [
+        workflow.client?.companyName||'',
+        workflow.reportingMonth,
+        labelOf(workflow.accountManager),
+        summary.progress,
+        summary.completed,
+        summary.pending,
+        summary.na,
+        summary.contentPlanned,
+        summary.contentCompleted,
+        summary.adsSpend,
+        summary.leads,
+        summary.cpl??'',
+        workflow.performance?.achievements||'',
+        workflow.performance?.issues||'',
+        workflow.performance?.nextPriorities||'',
+        workflow.finalReview?.reviewedAt?'Reviewed':'Pending',
+        workflow.finalReview?.reviewedAt?new Date(workflow.finalReview.reviewedAt).toISOString().slice(0,10):''
+      ];
+    })];
     const csv=rows.map(row=>row.map(value=>`"${String(value??'').replace(/"/g,'""')}"`).join(',')).join('\r\n');
     const url=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));
     const link=document.createElement('a');
     link.href=url;
-    link.download='worktrack-task-report.csv';
+    link.download='worktrack-monthly-marketing-report.csv';
     link.click();
     window.setTimeout(()=>URL.revokeObjectURL(url),1000);
   };
-  const completed=tasks.filter(task=>task.status==='completed').length;
-  const open=tasks.length-completed;
+  const completedItems=summaries.reduce((sum,summary)=>sum+summary.completed,0);
+  const pendingItems=summaries.reduce((sum,summary)=>sum+summary.pending,0);
+  const reportable=summaries.length;
+  const avgProgress=reportable?Math.round(summaries.reduce((sum,summary)=>sum+summary.progress,0)/reportable):0;
+  const awaitingReview=summaries.filter(summary=>!summary.workflow.finalReview?.reviewedAt).length;
   return <div className="space-y-5">
     <div className="grid sm:grid-cols-2 xl:grid-cols-4 gap-4">
-      <Stat title="Clients" value={dashboard?.clients??0} icon="clients" caption="Current records"/>
-      <Stat title="Projects" value={projects.length} icon="projects" caption="All project statuses"/>
-      <Stat title="Completed tasks" value={completed} icon="completed" caption="Marked complete"/>
-      <Stat title="Open tasks" value={open} icon="open" caption="Pending or in progress"/>
+      <Stat title="Monthly workflows" value={reportable} icon="clients" caption="Client reporting cycles"/>
+      <Stat title="Average completion" value={`${avgProgress}%`} icon="projects" caption="Across applicable checklist items"/>
+      <Stat title="Completed items" value={completedItems} icon="completed" caption="Verified checklist work"/>
+      <Stat title="Awaiting review" value={awaitingReview} icon="open" caption={`${pendingItems} checklist items still pending`}/>
     </div>
     <section className={`${cardClass} p-5`}>
-      <div className="flex flex-wrap justify-between items-center gap-3 mb-4"><div><h2 className="font-bold text-lg">Task report</h2><p className="text-sm text-slate-500">Export current task and progress data as CSV.</p></div><button onClick={exportCsv} className={`${buttonClass} bg-indigo-600 text-white`}><Download size={16}/>Download CSV</button></div>
-      {tasks.length?<div className="overflow-x-auto"><table className="w-full text-sm"><thead className="bg-slate-50"><tr>{['Task','Project','Client','Assignee','Status','Progress'].map(title=><th key={title} className="text-left px-3 py-3">{title}</th>)}</tr></thead><tbody>{tasks.map(task=><tr key={task._id} className="border-t"><td className="px-3 py-3 font-medium">{task.title}</td><td className="px-3 py-3">{labelOf(task.project)}</td><td className="px-3 py-3">{task.project?.client?.companyName||'—'}</td><td className="px-3 py-3">{labelOf(task.assignedTo)}</td><td className="px-3 py-3"><Status value={task.status}/></td><td className="px-3 py-3 min-w-28"><Progress value={task.progress||0}/></td></tr>)}</tbody></table></div>:<EmptyState message="No task records to report yet."/>}
+      <div className="flex flex-wrap justify-between items-center gap-3 mb-4"><div><h2 className="font-bold text-lg">Monthly client reports</h2><p className="text-sm text-slate-500">Review delivery, ad results, performance notes and final approval.</p></div><button onClick={exportCsv} disabled={!summaries.length} className={`${buttonClass} bg-indigo-600 text-white disabled:opacity-50`}><Download size={16}/>Download CSV</button></div>
+      {summaries.length?<div className="overflow-x-auto"><table className="w-full text-sm"><thead className="bg-slate-50 text-slate-500"><tr>{['Client / month','Account manager','Checklist','Content','Meta Ads','Final review'].map(title=><th key={title} className="px-3 py-3 text-left font-medium whitespace-nowrap">{title}</th>)}</tr></thead><tbody>{summaries.map(summary=>{
+        const workflow=summary.workflow;
+        return <tr key={workflow._id} className="border-t">
+          <td className="px-3 py-3"><p className="font-medium">{workflow.client?.companyName||'—'}</p><p className="text-xs text-slate-500">{workflow.reportingMonth}</p></td>
+          <td className="px-3 py-3">{labelOf(workflow.accountManager)}</td>
+          <td className="px-3 py-3 min-w-36"><Progress value={summary.progress}/><p className="mt-1 text-xs text-slate-500">{summary.completed} done · {summary.pending} pending · {summary.na} N/A</p></td>
+          <td className="px-3 py-3 whitespace-nowrap">{summary.contentCompleted} / {summary.contentPlanned}</td>
+          <td className="px-3 py-3 whitespace-nowrap">{workflow.scope?.metaAds===false?'N/A':`${money(summary.adsSpend)} · ${summary.leads} leads`}{workflow.scope?.metaAds!==false&&<p className="text-xs text-slate-500">CPL {summary.cpl===undefined?'—':money(summary.cpl)}</p>}</td>
+          <td className="px-3 py-3"><Status value={workflow.finalReview?.reviewedAt?'Reviewed':'Pending'}/></td>
+        </tr>;
+      })}</tbody></table></div>:<EmptyState message="No monthly workflows to report yet."/>}
     </section>
   </div>;
 }
