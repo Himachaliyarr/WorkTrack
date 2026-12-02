@@ -3,11 +3,13 @@ import {Client,MarketingWorkflow,Project} from '../models.js';
 import {protect,adminOnly} from '../middleware/auth.js';
 import {asyncHandler} from '../middleware/asyncHandler.js';
 import {createWorkflowItems} from '../workflowChecklist.js';
+import {createWorkflowDeliverables,updateWorkflowDeliverables} from '../workflowDeliverables.js';
+import {filterValidProjectClientIds} from '../projectValidation.js';
 
 const r=Router();
 r.use(protect);
 const workflowPopulate=query=>query
-  .populate('client','companyName scope accountManager')
+  .populate('client','companyName contactPerson phone scope accountManager workflow')
   .populate('accountManager','name')
   .populate('finalReview.preparedBy','name')
   .populate('finalReview.reviewedBy','name');
@@ -19,7 +21,7 @@ r.get('/',asyncHandler(async(req,res)=>{
     filter.client={$in:assignedClients};
   }
   const workflows=await workflowPopulate(MarketingWorkflow.find(filter).sort({reportingMonth:-1,updatedAt:-1}));
-  const clientIds=[...new Set(workflows.map(workflow=>String(workflow.client?._id||workflow.client)))];
+  const clientIds=filterValidProjectClientIds(workflows.map(workflow=>String(workflow.client?._id||workflow.client)));
   const projects=clientIds.length?await Project.find({
     client:{$in:clientIds},
     status:'active',
@@ -33,6 +35,9 @@ r.get('/',asyncHandler(async(req,res)=>{
   workflows.forEach(workflow=>{
     const clientId=String(workflow.client?._id||workflow.client);
     workflow.items=createWorkflowItems(workflow.scope,projectsByClient.get(clientId)||[],workflow.items);
+    if(!workflow.deliverables){
+      workflow.deliverables=createWorkflowDeliverables(workflow.client?.workflow?.monthlyTargets);
+    }
   });
   res.json(workflows);
 }));
@@ -45,10 +50,6 @@ r.post('/',adminOnly,asyncHandler(async(req,res)=>{
   const client=await Client.findOne({_id:clientId,active:{$ne:false}});
   if(!client)return res.status(404).json({message:'Active client not found'});
   const projects=await Project.find({client:client._id,status:'active',plan:{$ne:null}}).populate('plan','name features');
-  const plannedProjects=projects.filter(project=>project.plan?.features?.length);
-  if(!plannedProjects.length){
-    return res.status(400).json({message:'Assign a plan with at least one selected feature to an active project before creating a monthly workflow'});
-  }
   const scope={
     youtube:client.scope?.youtube!==false,
     googleBusinessProfile:client.scope?.googleBusinessProfile!==false,
@@ -59,7 +60,8 @@ r.post('/',adminOnly,asyncHandler(async(req,res)=>{
     reportingMonth,
     accountManager:client.accountManager,
     scope,
-    items:createWorkflowItems(scope,plannedProjects),
+    items:createWorkflowItems(scope,projects),
+    deliverables:createWorkflowDeliverables(client.workflow?.monthlyTargets),
     finalReview:{preparedBy:client.accountManager||req.user._id}
   });
   res.status(201).json(await workflowPopulate(MarketingWorkflow.findById(workflow._id)));
@@ -92,6 +94,11 @@ r.patch('/:id',asyncHandler(async(req,res)=>{
       const status=statusByKey.get(item.key);
       if(status!==undefined)item.status=status;
     });
+  }
+  if(req.body.deliverables!==undefined){
+    const result=updateWorkflowDeliverables(workflow.deliverables,req.body.deliverables);
+    if(result.error)return res.status(400).json({message:result.error});
+    workflow.deliverables=result.deliverables;
   }
   if(req.body.contentMetrics!==undefined){
     const {planned,completed,remarks}=req.body.contentMetrics;

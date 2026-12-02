@@ -16,14 +16,15 @@ r.get('/',asyncHandler(async(req,res)=>{
   currentWeekStart.setUTCDate(currentWeekStart.getUTCDate()-((currentWeekStart.getUTCDay()+6)%7));
   const trendStart=new Date(currentWeekStart);
   trendStart.setUTCDate(trendStart.getUTCDate()-21);
+  const projectMatch={client:{$type:7}};
   const [clients,projects,tasks,completed,updates,taskList,projectList,weeklyActivityCounts]=await Promise.all([
     Client.countDocuments(),
-    Project.countDocuments({status:'active'}),
+    Project.countDocuments({status:'active',client:{$type:7}}),
     isAdmin?Task.countDocuments():Task.countDocuments(taskFilter),
     isAdmin?Task.countDocuments({status:'completed'}):Task.countDocuments({...taskFilter,status:'completed'}),
-    TaskUpdate.find(activityFilter).populate('employee','name').populate({path:'task',populate:{path:'project',populate:{path:'client',select:'companyName'}}}).sort({createdAt:-1}).limit(8),
-    Task.find({...taskFilter,status:{$ne:'completed'}}).populate({path:'project',populate:{path:'client',select:'companyName'}}).sort({dueDate:1}).limit(6),
-    isAdmin?Project.find().populate('client','companyName').populate('plan'):[],
+    TaskUpdate.find(activityFilter).populate('employee','name').populate({path:'task',populate:{path:'project',match:projectMatch,populate:{path:'client',select:'companyName'}}}).sort({createdAt:-1}).limit(8),
+    Task.find({...taskFilter,status:{$ne:'completed'}}).populate({path:'project',match:projectMatch,populate:{path:'client',select:'companyName'}}).sort({dueDate:1}).limit(6),
+    isAdmin?Project.find({client:{$type:7}}).populate('client','companyName').populate('plan'):[],
     TaskUpdate.aggregate([
       {$match:{createdAt:{$gte:trendStart},...activityFilter}},
       {$group:{_id:{$dateTrunc:{date:'$createdAt',unit:'week',startOfWeek:'monday',timezone:'UTC'}},count:{$sum:1}}},

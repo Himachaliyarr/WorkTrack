@@ -1,12 +1,34 @@
 import mongoose from 'mongoose';
 const {Schema,model}=mongoose;
 const userSchema=new Schema({name:{type:String,required:true},email:{type:String,required:true,unique:true,lowercase:true},password:{type:String,required:true},role:{type:String,enum:['admin','employee'],default:'employee'},active:{type:Boolean,default:true}},{timestamps:true});
+const countField=()=>({type:Number,min:0,validate:Number.isInteger,default:0});
+const monthlyTargetsSchema=new Schema({
+  reels:countField(),
+  carousel:countField(),
+  staticPosts:countField(),
+  stories:countField(),
+  gmbPosts:countField(),
+  adVideos:countField()
+},{_id:false});
+const workflowDeliverablesSchema=new Schema({
+  reels:{planned:countField(),completed:countField()},
+  carousel:{planned:countField(),completed:countField()},
+  staticPosts:{planned:countField(),completed:countField()},
+  stories:{planned:countField(),completed:countField()},
+  gmbPosts:{planned:countField(),completed:countField()},
+  adVideos:{planned:countField(),completed:countField()}
+},{_id:false});
 const clientSchema=new Schema({
   companyName:{type:String,required:true},
   contactPerson:String,
   email:String,
   phone:String,
   notes:String,
+  workflow:{
+    deliveryDay:{type:Number,min:1,max:31,validate:Number.isInteger},
+    monthlyTargets:{type:monthlyTargetsSchema,default:()=>({})},
+    quotationUrl:String
+  },
   accountManager:{type:Schema.Types.ObjectId,ref:'User'},
   scope:{
     youtube:{type:Boolean,default:true},
@@ -30,6 +52,7 @@ const workflowSchema=new Schema({
     metaAds:{type:Boolean,default:true}
   },
   items:{type:[workflowItemSchema],default:[]},
+  deliverables:{type:workflowDeliverablesSchema,default:undefined},
   contentMetrics:{
     planned:{type:Number,min:0,default:0},
     completed:{type:Number,min:0,default:0},

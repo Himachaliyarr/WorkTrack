@@ -7,16 +7,27 @@ import {buildClientReadFilter} from '../policies/clientAccess.js';
 const r=Router();
 r.use(protect);
 
+function validQuotationUrl(workflow){
+  if(!workflow?.quotationUrl)return true;
+  try{
+    const protocol=new URL(workflow.quotationUrl).protocol;
+    return protocol==='http:'||protocol==='https:';
+  }catch{return false}
+}
+
 r.get('/',asyncHandler(async(req,res)=>{
   res.json(await Client.find(buildClientReadFilter(req.user)).populate('accountManager','name').sort({createdAt:-1}));
 }));
 
 r.post('/',adminOnly,asyncHandler(async(req,res)=>{
-  const {companyName,contactPerson,email,phone,notes,accountManager,scope}=req.body;
+  const {companyName,contactPerson,email,phone,notes,accountManager,scope,workflow}=req.body;
+  if(!validQuotationUrl(workflow)){
+    return res.status(400).json({message:'Quotation URL must use HTTP or HTTPS'});
+  }
   if(accountManager&&!await User.exists({_id:accountManager,role:'employee',active:true})){
     return res.status(400).json({message:'Account manager must be an active employee'});
   }
-  const client=await Client.create({companyName,contactPerson,email,phone,notes,accountManager:accountManager||undefined,scope});
+  const client=await Client.create({companyName,contactPerson,email,phone,notes,accountManager:accountManager||undefined,scope,workflow});
   await client.populate('accountManager','name');
   res.status(201).json(client);
 }));
@@ -31,13 +42,17 @@ r.get('/:id',asyncHandler(async(req,res)=>{
 }));
 
 r.patch('/:id',adminOnly,asyncHandler(async(req,res)=>{
-  const {companyName,contactPerson,email,phone,notes,active,accountManager,scope}=req.body;
+  const {companyName,contactPerson,email,phone,notes,active,accountManager,scope,workflow}=req.body;
+  if(!validQuotationUrl(workflow)){
+    return res.status(400).json({message:'Quotation URL must use HTTP or HTTPS'});
+  }
   if(accountManager&&!await User.exists({_id:accountManager,role:'employee',active:true})){
     return res.status(400).json({message:'Account manager must be an active employee'});
   }
   const update={companyName,contactPerson,email,phone,notes,active};
   if(accountManager!==undefined)update.accountManager=accountManager||null;
   if(scope!==undefined)update.scope=scope;
+  if(workflow!==undefined)update.workflow=workflow;
   const client=await Client.findByIdAndUpdate(req.params.id,update,{new:true,runValidators:true}).populate('accountManager','name');
   if(!client)return res.status(404).json({message:'Client not found'});
   res.json(client);

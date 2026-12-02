@@ -6,10 +6,11 @@ import {getTaskActivityMessage} from '../taskActivity.js';
 
 const r=Router();
 r.use(protect);
+const projectMatch={client:{$type:7}};
 
 r.get('/',asyncHandler(async(req,res)=>{
   const filter=req.user.role==='admin'?{}:{assignedTo:req.user._id};
-  res.json(await Task.find(filter).populate({path:'project',populate:{path:'client',select:'companyName'}}).populate('assignedTo','name').sort({dueDate:1,createdAt:-1}));
+  res.json(await Task.find(filter).populate({path:'project',match:projectMatch,populate:{path:'client',select:'companyName'}}).populate('assignedTo','name').sort({dueDate:1,createdAt:-1}));
 }));
 
 r.post('/',adminOnly,asyncHandler(async(req,res)=>{
@@ -44,7 +45,7 @@ r.patch('/:id',asyncHandler(async(req,res)=>{
     await TaskUpdate.create({task:task._id,employee:req.user._id,message:activityMessage,status:task.status,progress:task.progress});
   }
   await task.populate('assignedTo','name');
-  await task.populate({path:'project',populate:{path:'client',select:'companyName'}});
+  await task.populate({path:'project',match:projectMatch,populate:{path:'client',select:'companyName'}});
   res.json(task);
 }));
 

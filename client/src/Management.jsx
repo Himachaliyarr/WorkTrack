@@ -5,6 +5,14 @@ import api from './api';
 const cardClass='bg-white rounded-2xl border border-slate-200';
 const buttonClass='inline-flex items-center gap-2 rounded-xl px-3 py-2 text-sm font-medium';
 const inputClass='mt-1 w-full border border-slate-200 rounded-xl px-3 py-2.5 outline-none focus:ring-2 focus:ring-indigo-100';
+const deliverableDefinitions=[
+  {key:'reels',label:'Reels',targetField:'reelsTarget'},
+  {key:'carousel',label:'Carousel',targetField:'carouselTarget'},
+  {key:'staticPosts',label:'Static Post',targetField:'staticPostsTarget'},
+  {key:'stories',label:'Story',targetField:'storiesTarget'},
+  {key:'gmbPosts',label:'GMB Post',targetField:'gmbPostsTarget'},
+  {key:'adVideos',label:'Ad Videos',targetField:'adVideosTarget'}
+];
 
 function idOf(value){return value&&typeof value==='object'?value._id:value}
 function labelOf(value){return value&&typeof value==='object'?value.name||value.companyName||value.title:'—'}
@@ -285,7 +293,10 @@ const fieldSets={
     {key:'contactPerson',label:'Contact person'},
     {key:'email',label:'Email',type:'email'},
     {key:'phone',label:'Phone'},
+    {key:'deliveryDay',label:'Monthly delivery day',type:'number',min:1,max:31},
     {key:'accountManager',label:'Account manager',type:'select',optionKey:'employees'},
+    ...deliverableDefinitions.map(item=>({key:item.targetField,label:`${item.label} per month`,type:'number',min:0})),
+    {key:'quotationUrl',label:'Quotation URL',type:'url'},
     {key:'youtubeInScope',label:'YouTube included in package',type:'checkbox'},
     {key:'gbpInScope',label:'Google Business Profile included',type:'checkbox'},
     {key:'metaAdsInScope',label:'Meta Ads included',type:'checkbox'},
@@ -338,11 +349,19 @@ function initialValues(type,record){
     if(field.key==='youtubeInScope')return [field.key,record?.scope?.youtube??true];
     if(field.key==='gbpInScope')return [field.key,record?.scope?.googleBusinessProfile??true];
     if(field.key==='metaAdsInScope')return [field.key,record?.scope?.metaAds??true];
+    if(field.key==='deliveryDay')return [field.key,record?.workflow?.deliveryDay??''];
+    if(field.key==='quotationUrl')return [field.key,record?.workflow?.quotationUrl??''];
+    const target=deliverableDefinitions.find(item=>item.targetField===field.key);
+    if(target)return [field.key,record?.workflow?.monthlyTargets?.[target.key]??0];
     const value=record?.[field.key];
     if(field.type==='checkbox')return [field.key,value??true];
     if(field.type==='date')return [field.key,toInputDate(value)];
     if(field.type==='checkboxGroup')return [field.key,Array.isArray(value)?value:[]];
-    if(field.type==='select')return [field.key,idOf(value)||field.options?.[0]||''];
+    if(field.type==='select'){
+      const selected=idOf(value);
+      if(field.key==='client'&&(!selected||String(selected)==='null'))return [field.key,''];
+      return [field.key,selected||field.options?.[0]||''];
+    }
     if(field.key==='progress')return [field.key,value??0];
     if(field.key==='status')return [field.key,value||field.options?.[0]||''];
     return [field.key,value??''];
@@ -361,6 +380,14 @@ export function RecordForm({type,record,isAdmin,onClose,onSave,clients,plans,pro
     if(type==='plans')payload.features=Array.isArray(values.features)?values.features:[];
     if(type==='clients'){
       payload.scope={youtube:values.youtubeInScope,googleBusinessProfile:values.gbpInScope,metaAds:values.metaAdsInScope};
+      payload.workflow={
+        deliveryDay:values.deliveryDay===''?undefined:Number(values.deliveryDay),
+        quotationUrl:values.quotationUrl.trim(),
+        monthlyTargets:Object.fromEntries(deliverableDefinitions.map(item=>[item.key,Number(values[item.targetField]||0)]))
+      };
+      delete payload.deliveryDay;
+      delete payload.quotationUrl;
+      deliverableDefinitions.forEach(item=>delete payload[item.targetField]);
       delete payload.youtubeInScope;
       delete payload.gbpInScope;
       delete payload.metaAdsInScope;
@@ -410,6 +437,20 @@ function currentReportingMonth(){
   return `${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}`;
 }
 
+function ordinalDay(value){
+  const day=Number(value);
+  if(!Number.isInteger(day)||day<1||day>31)return '—';
+  const suffix=day%100>=11&&day%100<=13?'th':['th','st','nd','rd'][day%10]||'th';
+  return `${day}${suffix}`;
+}
+
+function safeQuotationUrl(value){
+  try{
+    const url=new URL(value);
+    return url.protocol==='http:'||url.protocol==='https:'?url.href:'';
+  }catch{return ''}
+}
+
 function copyWorkflow(workflow){
   return workflow?JSON.parse(JSON.stringify(workflow)):null;
 }
@@ -424,7 +465,7 @@ function WorkflowDisclosure({title,summary,defaultOpen=false,children}){
   </div>;
 }
 
-export function MonthlyWorkflowPage({records,clients,projects,isAdmin,user,search,targetWorkflow,onCreate,onSave}){
+export function MonthlyWorkflowPage({records,clients,isAdmin,user,search,targetWorkflow,onCreate,onSave}){
   const [clientId,setClientId]=useState('');
   const [month,setMonth]=useState(currentReportingMonth);
   const [draft,setDraft]=useState(null);
@@ -437,8 +478,11 @@ export function MonthlyWorkflowPage({records,clients,projects,isAdmin,user,searc
   const availableClients=clients.filter(client=>client.active!==false&&(isAdmin||String(idOf(client.accountManager))===String(user?.id)));
   const visibleClients=availableClients.filter(client=>!query||`${client.companyName} ${client.contactPerson||''}`.toLowerCase().includes(query));
   const selectedClient=availableClients.find(client=>String(client._id)===clientId);
-  const workflowProjects=projects.filter(project=>String(idOf(project.client))===clientId&&project.status==='active'&&project.plan?.features?.length);
   const workflow=records.find(item=>String(idOf(item.client))===clientId&&item.reportingMonth===month);
+  const clientRows=visibleClients.map(client=>({
+    client,
+    workflow:records.find(item=>String(idOf(item.client))===String(client._id)&&item.reportingMonth===month)
+  }));
 
   useEffect(()=>{
     if(!clientId&&availableClients.length)setClientId(availableClients[0]._id);
@@ -475,11 +519,13 @@ export function MonthlyWorkflowPage({records,clients,projects,isAdmin,user,searc
     (groups[item.section]??=[]).push(item);
     return groups;
   },{});
-  const completedItems=(draft?.items||[]).filter(item=>item.status==='completed').length;
   const pendingItems=(draft?.items||[]).filter(item=>item.status==='pending').length;
-  const naItems=(draft?.items||[]).filter(item=>item.status==='na').length;
-  const applicableItems=(draft?.items||[]).length-naItems;
-  const completion=applicableItems?Math.round(completedItems/applicableItems*100):0;
+  const deliverableTotals=deliverableDefinitions.reduce((totals,item)=>{
+    totals.planned+=Number(draft?.deliverables?.[item.key]?.planned)||0;
+    totals.completed+=Number(draft?.deliverables?.[item.key]?.completed)||0;
+    return totals;
+  },{planned:0,completed:0});
+  const completion=deliverableTotals.planned?Math.min(100,Math.round(deliverableTotals.completed/deliverableTotals.planned*100)):0;
   const scope=draft?.scope||{};
   const adsInScope=scope.metaAds!==false;
   const hasContentPlan=(draft?.items||[]).some(item=>item.section==='Monthly content');
@@ -502,6 +548,13 @@ export function MonthlyWorkflowPage({records,clients,projects,isAdmin,user,searc
     setDraft(previous=>({...previous,items:previous.items.map(item=>item.key===key?{...item,status}:item)}));
   }
 
+  function updateDeliverable(key,count,value){
+    setDraft(previous=>({...previous,deliverables:{
+      ...previous.deliverables,
+      [key]:{...previous.deliverables?.[key],[count]:value}
+    }}));
+  }
+
   async function save(patch){
     if(!workflow)return;
     setBusy(true);
@@ -520,41 +573,74 @@ export function MonthlyWorkflowPage({records,clients,projects,isAdmin,user,searc
     }
   }
 
-  async function create(){
-    if(!clientId||!month||!workflowProjects.length)return;
+  function selectClient(nextClientId){
+    if(nextClientId!==clientId&&hasChanges&&!window.confirm('Discard your unsaved changes?'))return false;
+    setClientId(nextClientId);
+    return true;
+  }
+
+  async function create(forClient=clientId){
+    if(!forClient||!month)return;
     setBusy(true);
-    try{await onCreate(clientId,month)}
+    try{await onCreate(forClient,month)}
     finally{setBusy(false)}
   }
 
   return <div className="space-y-5">
     <section className={`${cardClass} p-5`}>
       <div className="flex flex-wrap items-end gap-3">
-        <label className="min-w-[220px] flex-1"><span className="text-sm font-medium">Client</span><select value={clientId} onChange={event=>{if(hasChanges&&!window.confirm('Discard your unsaved changes?'))return;setClientId(event.target.value)}} className={inputClass}><option value="">Select client</option>{visibleClients.map(client=><option key={client._id} value={client._id}>{client.companyName}</option>)}</select></label>
+        <label className="min-w-[220px] flex-1"><span className="text-sm font-medium">Client</span><select value={clientId} onChange={event=>selectClient(event.target.value)} className={inputClass}><option value="">Select client</option>{visibleClients.map(client=><option key={client._id} value={client._id}>{client.companyName}</option>)}</select></label>
         <label><span className="text-sm font-medium">Reporting month</span><input type="month" value={month} onChange={event=>{if(hasChanges&&!window.confirm('Discard your unsaved changes?'))return;setMonth(event.target.value)}} className={inputClass}/></label>
-        {isAdmin&&!workflow&&<button disabled={!clientId||!workflowProjects.length||busy} onClick={create} className={`${buttonClass} h-[43px] bg-indigo-600 text-white disabled:opacity-50`}><Plus size={16}/>Create monthly checklist</button>}
+        {isAdmin&&!workflow&&<button disabled={!clientId||busy} onClick={()=>create()} className={`${buttonClass} h-[43px] bg-indigo-600 text-white disabled:opacity-50`}><Plus size={16}/>Create monthly workflow</button>}
       </div>
-      <p className="mt-3 text-xs text-slate-500">Choose a client and month, update the relevant sections, then save your changes.</p>
+      <p className="mt-3 text-xs text-slate-500">Monthly targets are configured on the client record. Track completed work for the selected reporting month.</p>
       {selectedClient&&<div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-500">
         <span>Account manager: <strong className="font-medium text-slate-700">{labelOf(selectedClient.accountManager)}</strong></span>
+        <span>Contact: <strong className="font-medium text-slate-700">{selectedClient.contactPerson||'—'}</strong></span>
+        <span>Phone: <strong className="font-medium text-slate-700">{selectedClient.phone||'—'}</strong></span>
+        <span>Delivery day: <strong className="font-medium text-slate-700">{ordinalDay(selectedClient.workflow?.deliveryDay)}</strong></span>
         <span>Scope: YouTube {selectedClient.scope?.youtube===false?'Excluded':'Included'}, Google Business Profile {selectedClient.scope?.googleBusinessProfile===false?'Excluded':'Included'}, Meta Ads {selectedClient.scope?.metaAds===false?'Excluded':'Included'}</span>
-      </div>}
-      {selectedClient&&<div className="mt-3 rounded-xl bg-slate-50 px-3 py-2.5 text-xs text-slate-600">
-        <p className="font-semibold text-slate-700">Monthly workflow follows project plans</p>
-        {workflowProjects.length?<ul className="mt-1 space-y-1">{workflowProjects.map(project=><li key={project._id}>{project.title} · {project.plan.name} ({project.plan.features.length} included features)</li>)}</ul>
-        :<p className="mt-1 text-amber-700">Assign a plan with selected features to an active project before creating this month’s workflow.</p>}
+        {safeQuotationUrl(selectedClient.workflow?.quotationUrl)&&<a href={safeQuotationUrl(selectedClient.workflow?.quotationUrl)} target="_blank" rel="noreferrer" className="font-medium text-indigo-600 underline">Open quotation</a>}
       </div>}
     </section>
 
-    {!availableClients.length?<section className={`${cardClass} p-8 text-center`}><ClipboardCheck className="mx-auto text-slate-400" size={30}/><p className="mt-3 font-semibold">No assigned clients</p><p className="mt-1 text-sm text-slate-500">{isAdmin?'Add a client and assign an account manager to start a monthly checklist.':'Ask an admin to assign you as the account manager for a client.'}</p></section>
-    :!workflow?<section className={`${cardClass} p-8 text-center`}><ClipboardCheck className="mx-auto text-indigo-400" size={30}/><p className="mt-3 font-semibold">No checklist for this month</p><p className="mt-1 text-sm text-slate-500">{isAdmin?'Create a monthly checklist to track deliverables, results and client review.':'The admin has not created this month’s checklist yet.'}</p></section>
+    {clientRows.length>0&&<section className={`${cardClass} p-5`}>
+      <div className="mb-4"><h2 className="font-bold text-lg">Client workflow sheet</h2><p className="mt-1 text-sm text-slate-500">Monthly targets and completed deliverables for {new Date(`${month}-01T00:00:00`).toLocaleDateString(undefined,{month:'long',year:'numeric'})}.</p></div>
+      <div className="overflow-x-auto">
+        <table className="min-w-[1150px] w-full text-sm">
+          <thead className="bg-slate-50 text-slate-500"><tr>
+            {['Business Name','Client Name','Contact Number','Month',...deliverableDefinitions.map(item=>item.label),'Quotation','Workflow'].map(label=><th key={label} className="px-3 py-3 text-left font-medium whitespace-nowrap">{label}</th>)}
+          </tr></thead>
+          <tbody>{clientRows.map(({client,workflow:clientWorkflow},index)=><tr key={client._id} className={`border-t ${String(client._id)===clientId?'bg-indigo-50/50':''}`}>
+            <td className="px-3 py-3 font-semibold whitespace-nowrap">{index+1}. {client.companyName}</td>
+            <td className="px-3 py-3 whitespace-nowrap">{client.contactPerson||'—'}</td>
+            <td className="px-3 py-3 whitespace-nowrap">{client.phone||'—'}</td>
+            <td className="px-3 py-3 whitespace-nowrap">{ordinalDay(client.workflow?.deliveryDay)}</td>
+            {deliverableDefinitions.map(item=>{
+              const target=clientWorkflow?.deliverables?.[item.key]?.planned??client.workflow?.monthlyTargets?.[item.key]??0;
+              const completed=clientWorkflow?.deliverables?.[item.key]?.completed??0;
+              return <td key={item.key} className="px-3 py-3 text-center whitespace-nowrap">{completed}/{target}</td>;
+            })}
+            <td className="px-3 py-3 whitespace-nowrap">{safeQuotationUrl(client.workflow?.quotationUrl)?<a href={safeQuotationUrl(client.workflow.quotationUrl)} target="_blank" rel="noreferrer" className="text-indigo-600 underline">Open</a>:'—'}</td>
+            <td className="px-3 py-3 whitespace-nowrap"><div className="flex items-center gap-2">
+              <button type="button" onClick={()=>selectClient(String(client._id))} className="rounded-lg border px-2.5 py-1.5 text-xs">Open</button>
+              {!clientWorkflow&&isAdmin&&<button type="button" disabled={busy} onClick={()=>{if(selectClient(String(client._id)))create(String(client._id))}} className="rounded-lg bg-indigo-600 px-2.5 py-1.5 text-xs text-white disabled:opacity-50">Create month</button>}
+              {!clientWorkflow&&!isAdmin&&<span className="text-xs text-slate-500">Not created</span>}
+            </div></td>
+          </tr>)}</tbody>
+        </table>
+      </div>
+    </section>}
+
+    {!availableClients.length?<section className={`${cardClass} p-8 text-center`}><ClipboardCheck className="mx-auto text-slate-400" size={30}/><p className="mt-3 font-semibold">No assigned clients</p><p className="mt-1 text-sm text-slate-500">{isAdmin?'Add a client and assign an account manager to start a monthly workflow.':'Ask an admin to assign you as the account manager for a client.'}</p></section>
+    :!workflow?<section className={`${cardClass} p-8 text-center`}><ClipboardCheck className="mx-auto text-indigo-400" size={30}/><p className="mt-3 font-semibold">No workflow for this month</p><p className="mt-1 text-sm text-slate-500">{isAdmin?'Create a monthly workflow to track client deliverables.':'The admin has not created this month’s workflow yet.'}</p></section>
     :draft&&<div className="space-y-5">
       <section className={`${cardClass} p-5`}>
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div><h2 className="text-lg font-bold">{workflow.client?.companyName} · {new Date(`${month}-01T00:00:00`).toLocaleDateString(undefined,{month:'long',year:'numeric'})}</h2><p className="mt-1 text-sm text-slate-500">Mark work complete only after it has been checked and verified.</p></div>
           <div className="flex flex-wrap items-center gap-4">
             <div className="flex gap-4 text-center">
-              {[['Completed',completedItems,'text-emerald-700'],['Pending',pendingItems,'text-amber-700'],['N/A',naItems,'text-slate-500']].map(([label,count,color])=><div key={label}><p className={`text-xl font-bold ${color}`}>{count}</p><p className="text-xs text-slate-500">{label}</p></div>)}
+              {[['Completed',deliverableTotals.completed,'text-emerald-700'],['Planned',deliverableTotals.planned,'text-slate-500'],['Checklist pending',pendingItems,'text-amber-700']].map(([label,count,color])=><div key={label}><p className={`text-xl font-bold ${color}`}>{count}</p><p className="text-xs text-slate-500">{label}</p></div>)}
               <div><p className="text-xl font-bold text-indigo-700">{completion}%</p><p className="text-xs text-slate-500">Progress</p></div>
             </div>
             <div className="flex flex-col items-end gap-1">
@@ -571,6 +657,26 @@ export function MonthlyWorkflowPage({records,clients,projects,isAdmin,user,searc
         <button type="button" onClick={()=>{const latest=copyWorkflow(workflow);setDraft(latest);setSavedSnapshot(latest);setRemoteUpdateAvailable(false)}} className="font-semibold underline">Load latest version</button>
       </div>}
       {saveError&&<p role="alert" className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{saveError}</p>}
+
+      <section className={`${cardClass} p-5`}>
+        <h3 className="font-semibold">Monthly deliverables</h3>
+        <p className="mt-1 text-sm text-slate-500">Targets come from the client record and can be adjusted for this month.</p>
+        <div className="mt-4 overflow-x-auto">
+          <table className="w-full min-w-[620px] text-sm">
+            <thead className="bg-slate-50 text-slate-500"><tr>{['Deliverable','Planned','Completed','Remaining'].map(label=><th key={label} className="px-3 py-2 text-left font-medium">{label}</th>)}</tr></thead>
+            <tbody>{deliverableDefinitions.map(item=>{
+              const planned=Number(draft.deliverables?.[item.key]?.planned)||0;
+              const completed=Number(draft.deliverables?.[item.key]?.completed)||0;
+              return <tr key={item.key} className="border-t">
+                <td className="px-3 py-2 font-medium">{item.label}</td>
+                <td className="px-3 py-2"><input aria-label={`${item.label} planned`} type="number" min="0" step="1" value={draft.deliverables?.[item.key]?.planned??0} onChange={event=>updateDeliverable(item.key,'planned',event.target.value)} className="w-24 rounded-lg border px-2 py-1.5"/></td>
+                <td className="px-3 py-2"><input aria-label={`${item.label} completed`} type="number" min="0" step="1" value={draft.deliverables?.[item.key]?.completed??0} onChange={event=>updateDeliverable(item.key,'completed',event.target.value)} className="w-24 rounded-lg border px-2 py-1.5"/></td>
+                <td className="px-3 py-2 text-slate-600">{Math.max(0,planned-completed)}</td>
+              </tr>;
+            })}</tbody>
+          </table>
+        </div>
+      </section>
 
       <div className="grid gap-5 xl:grid-cols-2">
         {Object.entries(groupedItems).map(([section,items],index)=><section key={section} className={`${cardClass} p-5`}>
@@ -636,16 +742,22 @@ export function MonthlyWorkflowPage({records,clients,projects,isAdmin,user,searc
 export function ReportsPage({workflows}){
   const summaries=workflows.map(workflow=>{
     const items=workflow.items||[];
-    const completed=items.filter(item=>item.status==='completed').length;
-    const pending=items.filter(item=>item.status==='pending').length;
+    const checklistCompleted=items.filter(item=>item.status==='completed').length;
+    const checklistPending=items.filter(item=>item.status==='pending').length;
     const na=items.filter(item=>item.status==='na').length;
     const applicable=items.length-na;
+    const deliverablePlanned=deliverableDefinitions.reduce((total,item)=>total+(Number(workflow.deliverables?.[item.key]?.planned)||0),0);
+    const deliverableCompleted=deliverableDefinitions.reduce((total,item)=>total+(Number(workflow.deliverables?.[item.key]?.completed)||0),0);
+    const hasMonthlyDeliverables=deliverablePlanned>0||deliverableCompleted>0;
+    const completed=hasMonthlyDeliverables?deliverableCompleted:checklistCompleted;
+    const pending=Math.max(0,deliverablePlanned-deliverableCompleted)+checklistPending;
     return {
       workflow,
       completed,
       pending,
       na,
-      progress:applicable?Math.round(completed/applicable*100):0,
+      progress:deliverablePlanned?Math.min(100,Math.round(deliverableCompleted/deliverablePlanned*100)):hasMonthlyDeliverables?0:applicable?Math.round(checklistCompleted/applicable*100):0,
+      deliverablePlanned,
       contentPlanned:workflow.contentMetrics?.planned||0,
       contentCompleted:workflow.contentMetrics?.completed||0,
       adsSpend:workflow.adsMetrics?.spend||0,
@@ -654,18 +766,25 @@ export function ReportsPage({workflows}){
     };
   });
   const exportCsv=()=>{
-    const rows=[['Client','Reporting month','Account manager','Checklist complete (%)','Completed items','Pending items','N/A items','Content planned','Content completed','Meta Ads spend (INR)','Leads','Cost per lead (INR)','Key achievements','Issues','Next priorities','Final review','Reviewed on'],...summaries.map(summary=>{
+    const rows=[['Business name','Client name','Contact number','Delivery day','Reporting month','Account manager','Deliverables complete (%)',...deliverableDefinitions.flatMap(item=>[`${item.label} planned`,`${item.label} completed`]),'Pending deliverables','Quotation URL','Content planned','Content completed','N/A checklist items','Meta Ads spend (INR)','Leads','Cost per lead (INR)','Key achievements','Issues','Next priorities','Final review','Reviewed on'],...summaries.map(summary=>{
       const {workflow}=summary;
       return [
         workflow.client?.companyName||'',
+        workflow.client?.contactPerson||'',
+        workflow.client?.phone||'',
+        ordinalDay(workflow.client?.workflow?.deliveryDay),
         workflow.reportingMonth,
         labelOf(workflow.accountManager),
         summary.progress,
-        summary.completed,
+        ...deliverableDefinitions.flatMap(item=>[
+          workflow.deliverables?.[item.key]?.planned??0,
+          workflow.deliverables?.[item.key]?.completed??0
+        ]),
         summary.pending,
-        summary.na,
+        workflow.client?.workflow?.quotationUrl||'',
         summary.contentPlanned,
         summary.contentCompleted,
+        summary.na,
         summary.adsSpend,
         summary.leads,
         summary.cpl??'',
@@ -692,18 +811,18 @@ export function ReportsPage({workflows}){
   return <div className="space-y-5">
     <div className="grid sm:grid-cols-2 xl:grid-cols-4 gap-4">
       <Stat title="Monthly workflows" value={reportable} icon="clients" caption="Client reporting cycles"/>
-      <Stat title="Average completion" value={`${avgProgress}%`} icon="projects" caption="Across applicable checklist items"/>
-      <Stat title="Completed items" value={completedItems} icon="completed" caption="Verified checklist work"/>
-      <Stat title="Awaiting review" value={awaitingReview} icon="open" caption={`${pendingItems} checklist items still pending`}/>
+      <Stat title="Average completion" value={`${avgProgress}%`} icon="projects" caption="Across planned deliverables"/>
+      <Stat title="Completed deliverables" value={completedItems} icon="completed" caption="Verified monthly work"/>
+      <Stat title="Awaiting review" value={awaitingReview} icon="open" caption={`${pendingItems} deliverables or checklist items pending`}/>
     </div>
     <section className={`${cardClass} p-5`}>
       <div className="flex flex-wrap justify-between items-center gap-3 mb-4"><div><h2 className="font-bold text-lg">Monthly client reports</h2><p className="text-sm text-slate-500">Review delivery, ad results, performance notes and final approval.</p></div><button onClick={exportCsv} disabled={!summaries.length} className={`${buttonClass} bg-indigo-600 text-white disabled:opacity-50`}><Download size={16}/>Download CSV</button></div>
-      {summaries.length?<div className="overflow-x-auto"><table className="w-full text-sm"><thead className="bg-slate-50 text-slate-500"><tr>{['Client / month','Account manager','Checklist','Content','Meta Ads','Final review'].map(title=><th key={title} className="px-3 py-3 text-left font-medium whitespace-nowrap">{title}</th>)}</tr></thead><tbody>{summaries.map(summary=>{
+      {summaries.length?<div className="overflow-x-auto"><table className="w-full text-sm"><thead className="bg-slate-50 text-slate-500"><tr>{['Client / month','Account manager','Deliverables','Content','Meta Ads','Final review'].map(title=><th key={title} className="px-3 py-3 text-left font-medium whitespace-nowrap">{title}</th>)}</tr></thead><tbody>{summaries.map(summary=>{
         const workflow=summary.workflow;
         return <tr key={workflow._id} className="border-t">
           <td className="px-3 py-3"><p className="font-medium">{workflow.client?.companyName||'—'}</p><p className="text-xs text-slate-500">{workflow.reportingMonth}</p></td>
           <td className="px-3 py-3">{labelOf(workflow.accountManager)}</td>
-          <td className="px-3 py-3 min-w-36"><Progress value={summary.progress}/><p className="mt-1 text-xs text-slate-500">{summary.completed} done · {summary.pending} pending · {summary.na} N/A</p></td>
+          <td className="px-3 py-3 min-w-36"><Progress value={summary.progress}/><p className="mt-1 text-xs text-slate-500">{summary.completed} done · {summary.pending} pending</p></td>
           <td className="px-3 py-3 whitespace-nowrap">{summary.contentCompleted} / {summary.contentPlanned}</td>
           <td className="px-3 py-3 whitespace-nowrap">{workflow.scope?.metaAds===false?'N/A':`${money(summary.adsSpend)} · ${summary.leads} leads`}{workflow.scope?.metaAds!==false&&<p className="text-xs text-slate-500">CPL {summary.cpl===undefined?'—':money(summary.cpl)}</p>}</td>
           <td className="px-3 py-3"><Status value={workflow.finalReview?.reviewedAt?'Reviewed':'Pending'}/></td>

@@ -61,11 +61,17 @@ function App(){
   const today=new Date();
   today.setHours(0,0,0,0);
   const workflowReminders=records.workflows.map(workflow=>{
-    const [year,month]=workflow.reportingMonth.split('-').map(Number);
-    const dueDate=new Date(year,month,0);
+    const [year,reportingMonth]=workflow.reportingMonth.split('-').map(Number);
+    const lastDay=new Date(year,reportingMonth,0).getDate();
+    const deliveryDay=Number(workflow.client?.workflow?.deliveryDay);
+    const dueDate=Number.isInteger(deliveryDay)&&deliveryDay>=1&&deliveryDay<=31
+      ?new Date(year,reportingMonth-1,Math.min(deliveryDay,lastDay))
+      :new Date(year,reportingMonth,0);
     dueDate.setHours(0,0,0,0);
     const daysUntil=Math.round((dueDate-today)/86400000);
-    const pending=(workflow.items||[]).filter(item=>item.status==='pending').length;
+    const pendingItems=(workflow.items||[]).filter(item=>item.status==='pending').length;
+    const pendingDeliverables=Object.values(workflow.deliverables||{}).reduce((total,item)=>total+Math.max(0,(Number(item.planned)||0)-(Number(item.completed)||0)),0);
+    const pending=pendingItems+pendingDeliverables;
     return {...workflow,daysUntil,pending,needsReview:!workflow.finalReview?.reviewedAt};
   }).filter(workflow=>workflow.daysUntil<=7&&(workflow.pending>0||workflow.needsReview)).sort((a,b)=>a.daysUntil-b.daysUntil);
 
@@ -145,7 +151,7 @@ function App(){
   async function createWorkflow(client,reportingMonth){
     try{
       await api.post('/workflows',{client,reportingMonth});
-      notify('Monthly checklist created');
+      notify('Monthly workflow created');
       await refresh();
     }catch(err){
       notify(err.response?.data?.message||'Unable to create monthly checklist');
@@ -175,7 +181,7 @@ function App(){
 
   function content(){
     if(section==='Dashboard')return <Dashboard data={dashboard} clients={records.clients} projects={records.projects} tasks={records.tasks} search={search} isAdmin={isAdmin} user={user} onAddClient={()=>setDialog({type:'clients'})} onOpenSection={setSection} onQuickStatus={quickStatusUpdate}/>;
-    if(section==='Monthly Workflow')return <MonthlyWorkflowPage records={records.workflows} clients={records.clients} projects={records.projects} isAdmin={isAdmin} user={user} search={search} targetWorkflow={workflowTarget} onCreate={createWorkflow} onSave={saveWorkflow}/>;
+    if(section==='Monthly Workflow')return <MonthlyWorkflowPage records={records.workflows} clients={records.clients} isAdmin={isAdmin} user={user} search={search} targetWorkflow={workflowTarget} onCreate={createWorkflow} onSave={saveWorkflow}/>;
     if(section==='Reports')return <ReportsPage workflows={records.workflows}/>;
     if(section==='Settings')return <SettingsPage user={user} onUpdated={updated=>{
       setUser(updated);
