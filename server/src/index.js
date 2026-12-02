@@ -30,7 +30,7 @@ async function ensureInitialAdmin() {
   await User.create({ name, email, password: await bcrypt.hash(password, 10), role: 'admin' });
   console.log('Initial admin account created from environment configuration');
 }
-app.use(cors({ origin: process.env.CLIENT_URL || 'http://localhost:5173' }));
+app.use(cors({ origin: process.env.CLIENT_URL || 'http://localhost:5174' }));
 app.use(express.json());
 app.get('/', (_req,res)=>res.json({message:'WorkTrack API'}));
 app.use('/api/auth', authRoutes);
