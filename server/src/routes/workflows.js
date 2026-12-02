@@ -1,0 +1,100 @@
+import {Router} from 'express';
+import {Client,MarketingWorkflow} from '../models.js';
+import {protect,adminOnly} from '../middleware/auth.js';
+import {asyncHandler} from '../middleware/asyncHandler.js';
+import {createWorkflowItems,excludedWorkflowKeys} from '../workflowChecklist.js';
+
+const r=Router();
+r.use(protect);
+const workflowPopulate=query=>query
+  .populate('client','companyName scope accountManager')
+  .populate('accountManager','name')
+  .populate('finalReview.preparedBy','name')
+  .populate('finalReview.reviewedBy','name');
+
+r.get('/',asyncHandler(async(req,res)=>{
+  const filter={};
+  if(req.user.role!=='admin'){
+    const assignedClients=await Client.find({accountManager:req.user._id}).distinct('_id');
+    filter.client={$in:assignedClients};
+  }
+  res.json(await workflowPopulate(MarketingWorkflow.find(filter).sort({reportingMonth:-1,updatedAt:-1})));
+}));
+
+r.post('/',adminOnly,asyncHandler(async(req,res)=>{
+  const {client:clientId,reportingMonth}=req.body;
+  if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(reportingMonth||'')){
+    return res.status(400).json({message:'Reporting month must use YYYY-MM format'});
+  }
+  const client=await Client.findOne({_id:clientId,active:{$ne:false}});
+  if(!client)return res.status(404).json({message:'Active client not found'});
+  const scope={
+    youtube:client.scope?.youtube!==false,
+    googleBusinessProfile:client.scope?.googleBusinessProfile!==false,
+    metaAds:client.scope?.metaAds!==false
+  };
+  const workflow=await MarketingWorkflow.create({
+    client:client._id,
+    reportingMonth,
+    accountManager:client.accountManager,
+    scope,
+    items:createWorkflowItems(scope),
+    finalReview:{preparedBy:client.accountManager||req.user._id}
+  });
+  res.status(201).json(await workflowPopulate(MarketingWorkflow.findById(workflow._id)));
+}));
+
+r.patch('/:id',asyncHandler(async(req,res)=>{
+  const workflow=await MarketingWorkflow.findById(req.params.id);
+  if(!workflow)return res.status(404).json({message:'Monthly workflow not found'});
+  if(req.user.role!=='admin'){
+    const client=await Client.findById(workflow.client).select('accountManager');
+    if(!client||String(client.accountManager)!==String(req.user._id)){
+      return res.status(403).json({message:'You can only update workflows for clients assigned to you'});
+    }
+    if(req.body.finalReview?.reviewed!==undefined){
+      return res.status(403).json({message:'Only an admin can complete the final review'});
+    }
+  }
+
+  if(req.body.items!==undefined){
+    if(!Array.isArray(req.body.items))return res.status(400).json({message:'Checklist items must be an array'});
+    const excluded=excludedWorkflowKeys(workflow.scope);
+    const statusByKey=new Map(req.body.items.map(item=>[item.key,item.status]));
+    workflow.items.forEach(item=>{
+      if(excluded.has(item.key)){item.status='na';return}
+      const status=statusByKey.get(item.key);
+      if(status!==undefined)item.status=status;
+    });
+  }
+  if(req.body.contentMetrics!==undefined){
+    const {planned,completed,remarks}=req.body.contentMetrics;
+    Object.assign(workflow.contentMetrics,{planned,completed,remarks});
+  }
+  if(req.body.adsMetrics!==undefined){
+    if(workflow.scope.metaAds===false){
+      return res.status(400).json({message:'Meta Ads results cannot be recorded when Meta Ads are out of scope'});
+    }
+    const {spend,leads,bestCreative,remarks}=req.body.adsMetrics;
+    Object.assign(workflow.adsMetrics,{spend,leads,bestCreative,remarks});
+    workflow.adsMetrics.costPerLead=Number(leads)>0?Number(spend)/Number(leads):undefined;
+  }
+  if(req.body.performance!==undefined){
+    const {achievements,issues,nextPriorities}=req.body.performance;
+    Object.assign(workflow.performance,{achievements,issues,nextPriorities});
+  }
+  if(req.body.finalReview?.additionalRemarks!==undefined){
+    workflow.finalReview.additionalRemarks=req.body.finalReview.additionalRemarks;
+  }
+  if(req.user.role==='admin'&&req.body.finalReview?.reviewed!==undefined){
+    if(req.body.finalReview.reviewed&&workflow.items.some(item=>item.status==='pending')){
+      return res.status(400).json({message:'Complete or mark N/A for every checklist item before final review'});
+    }
+    workflow.finalReview.reviewedBy=req.body.finalReview.reviewed?req.user._id:null;
+    workflow.finalReview.reviewedAt=req.body.finalReview.reviewed?new Date():null;
+  }
+  await workflow.save();
+  res.json(await workflowPopulate(MarketingWorkflow.findById(workflow._id)));
+}));
+
+export default r;

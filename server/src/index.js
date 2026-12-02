@@ -12,6 +12,7 @@ import projectRoutes from './routes/projects.js';
 import taskRoutes from './routes/tasks.js';
 import dashboardRoutes from './routes/dashboard.js';
 import userRoutes from './routes/users.js';
+import workflowRoutes from './routes/workflows.js';
 dotenv.config();
 const app = express();
 async function ensureInitialAdmin() {
@@ -39,6 +40,7 @@ app.use('/api/clients', clientRoutes);
 app.use('/api/plans', planRoutes);
 app.use('/api/projects', projectRoutes);
 app.use('/api/tasks', taskRoutes);
+app.use('/api/workflows', workflowRoutes);
 app.use('/api/dashboard', dashboardRoutes);
 app.use((err,_req,res,_next)=>{
   console.error(err);
